@@ -4,7 +4,7 @@
 
 当前维护分支：`AXiVer`。此前的 Intel 版本保存在 `_intel`，更早的备份保存在 `_AMDGPU`。
 
-本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `2.10`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
+本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `2.11`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
 ## 界面截图
 
@@ -59,6 +59,13 @@
 
 ## 近期更新
 
+### 2.11
+
+- 面向 720P / 1080P 小屏改善小字号可读性。容器加入原始 HarmonyOS Sans SC Regular / Medium / Bold 字体，保留 Noto 多语言与彩色表情后备；构建时校验官方字体包与文件的 SHA256。
+- 修复画布抗锯齿依据显示模式猜测缩放比例的问题，改为检查实际源像素与显示像素；修复居中画面落在半个物理像素的位置，输入覆盖层同步对齐。
+- 控制区正文与操作文案提升至 13px，辅助信息至少 12px；提高文字底板对比度，移除小字的模糊阴影，窄窗口采用换行以保留字号。
+- 提供 MiSans / HarmonyOS / Noto 的实际 12–16px 字体样本、字体选型依据与部署验收方法，见 [低分辨率字体说明](docs/ops/low-resolution-fonts-2.11.md)。
+
 ### 2.10
 
 - 改善字体渲染：容器使用 Noto 字体回退、灰度抗锯齿与轻度 Hinting；避免正文使用低分辨率位图字形，保留彩色表情。
@@ -112,7 +119,7 @@
 当前 AMD 适配需要从源码构建，旧 Intel 离线包不包含这些改动。在仓库目录执行：
 
 ```bash
-docker build -t wechat-selkies:2.10 .
+docker build -t wechat-selkies:2.11 .
 ```
 
 启动：
@@ -127,7 +134,7 @@ docker run -d \
   -e PASSWORD=1234 \
   --shm-size=1g \
   --restart unless-stopped \
-  wechat-selkies:2.10
+  wechat-selkies:2.11
 ```
 
 访问：
@@ -150,7 +157,7 @@ docker compose up -d --build
 ```yaml
 services:
   wechat-selkies:
-    image: wechat-selkies:2.10
+    image: wechat-selkies:2.11
     container_name: wechat-selkies
     init: true
     ports:
@@ -321,7 +328,7 @@ docker run -d \
   -v ./config:/config \
   --entrypoint python3 \
   --restart unless-stopped \
-  wechat-selkies:2.10 \
+  wechat-selkies:2.11 \
   -u /scripts/lan_discovery_service.py
 ```
 
@@ -384,14 +391,14 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:2.10 .
+docker build -t wechat-selkies:2.11 .
 ```
 
 构建依赖两个构建参数，普通 `docker build` 已内置默认值，用 BuildKit / buildx 时会自动注入真实平台：
 
 - `TARGETPLATFORM` / `BUILDPLATFORM`：默认 `linux/amd64`。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:2.10 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:2.11 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 如果构建时 QQ 下载报 `curl: (22) ... error: 403`，说明官方 CDN 拒绝了自动化下载，此时用任意可达地址替代即可（内网镜像、对象存储，或本机临时 HTTP 服务）：
 
@@ -404,16 +411,16 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:2.10 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:2.11 .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-2.10.tar wechat-selkies:2.10
+docker save -o wechat-selkies-2.11.tar wechat-selkies:2.11
 ```
 
-仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/` 和 `upload-sidecar/`，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
+仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及字体安装脚本 `scripts/install_harmony_fonts.py`，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
 
 ## 故障排查
 
@@ -447,6 +454,12 @@ wechat-selkies/
     ├── scripts/
     └── usr/share/selkies/selkies-dashboard/
 ```
+
+## 字体与第三方许可
+
+容器桌面使用 **HarmonyOS Sans SC**。Copyright 2021 Huawei Device Co., Ltd. 字体按 **HarmonyOS Sans Fonts License Agreement** 随软件提供，独立于项目代码许可；字体文件保持原样。镜像内保留原始许可 `/usr/share/doc/harmonyos-sans/LICENSE.txt`，界面“妙妙小工具”底部提供字体与授权说明。[完整字体许可](root/usr/share/selkies/selkies-dashboard/third-party-fonts.html)与[官方字体介绍](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/)。
+
+Noto 字体继续由发行版包提供，其许可与版权信息保留在镜像的 `/usr/share/doc/fonts-noto-*` 中。浏览器控制界面使用客户端本地字体，不要求下载中文 Web Font。
 
 ## 说明
 

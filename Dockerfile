@@ -290,7 +290,12 @@ RUN apt-get update -o Acquire::Retries=5 && \
     fi && \
     rm -rf /var/lib/apt/lists/*
 
-LABEL org.opencontainers.image.version="2.10"
+# Install original SC fonts in the final stage, including reused application bases.
+# The installer verifies the pinned official archive and removes its temporary ZIP.
+COPY scripts/install_harmony_fonts.py /tmp/install_harmony_fonts.py
+RUN python3 /tmp/install_harmony_fonts.py && rm /tmp/install_harmony_fonts.py
+
+LABEL org.opencontainers.image.version="2.11"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple

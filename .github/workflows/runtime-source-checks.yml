@@ -11,6 +11,8 @@ on:
       - "root/usr/share/selkies/selkies-dashboard/**"
       - "root/defaults/default.conf"
       - "Dockerfile"
+      - ".dockerignore"
+      - "scripts/install_harmony_fonts.py"
       - "tests/**"
       - ".github/workflows/runtime-source-checks.yml"
   pull_request:
@@ -22,6 +24,8 @@ on:
       - "root/usr/share/selkies/selkies-dashboard/**"
       - "root/defaults/default.conf"
       - "Dockerfile"
+      - ".dockerignore"
+      - "scripts/install_harmony_fonts.py"
       - "tests/**"
       - ".github/workflows/runtime-source-checks.yml"
 
@@ -43,9 +47,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+      - name: Install pinned HarmonyOS font assets for matching checks
+        run: python scripts/install_harmony_fonts.py --root "$RUNNER_TEMP/selkies-font-validation"
       - name: Compile modified Python runtime
         run: |
           python -m compileall -q \
+            scripts/install_harmony_fonts.py \
             root/scripts/container_download.py \
             root/scripts/session_auth_bridge.py \
             root/lsiopy/lib/python3.12/site-packages/selkies/selkies.py \
@@ -54,22 +61,31 @@ jobs:
             root/lsiopy/lib/python3.12/site-packages/selkies/desktop_fonts.py \
             root/lsiopy/lib/python3.12/site-packages/selkies/audio_mailbox.py
       - name: Run Python adapter tests
+        env:
+          SELKIES_TEST_FONT_DIR: ${{ runner.temp }}/selkies-font-validation/usr/local/share/fonts/harmonyos-sans-sc
         run: |
           python -m unittest discover -s tests -p 'test_audio_mailbox.py'
           python -m unittest discover -s tests -p 'test_container_download.py'
           python -m unittest discover -s tests -p 'test_rust_control_routes.py'
           python -m unittest discover -s tests -p 'test_upload_auth.py'
           python -m unittest discover -s tests -p 'test_desktop_fonts.py'
+          python -m unittest discover -s tests -p 'test_harmony_fonts.py'
       - name: Validate browser typography integration
         run: |
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-runtime-overrides.js
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-dock-download.js
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-uploader-bridge.js
+          node --check root/usr/share/selkies/selkies-dashboard/src/selkies-canvas-rendering.js
+          node --check root/usr/share/selkies/selkies-dashboard/assets/index-CzFxBFXa.js
+          node tests/test_canvas_rendering.js
           node tests/test_toolbox_layout.js
           node tests/test_sidebar_scroll_render.js
           node tests/test_dock_download_ui.js
           node tests/test_dock_network_monitor.js
           node tests/test_video_preferences_client.js
+          node tests/test_ime_position.js
+          node tests/test_input_sampling_sampler.js
+          node tests/test_video_decode_recovery.js
       - name: Validate shell scripts
         run: |
           bash -n root/scripts/start.sh

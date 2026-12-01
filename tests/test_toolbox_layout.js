@@ -165,7 +165,9 @@ function checkNativeKeyboard(section) {
     sent.push([code, down]);
   };
   const summary = section.querySelector("[data-debug-group]").children[0];
-  for (const target of [summary, summary.children[0]]) {
+  const attribution = section.querySelector("#selkies-font-attribution");
+  const licenseLink = attribution.querySelector("a");
+  for (const target of [summary, summary.children[0], attribution.children[0], licenseLink]) {
     for (const code of Object.keys(keysyms)) {
       const event = { target, code, preventDefault() { throw Error("local navigation was cancelled"); }, stopPropagation() { throw Error("local navigation was swallowed"); } };
       keyboard._handleKeyDown(event);
@@ -211,6 +213,15 @@ function checkFocusRecovery(section) {
     clock.advance(100);
     assert.strictEqual(f.document.activeElement, summary, "window focus recovery must respect focused summaries");
   }
+  const licenseLink = section.querySelector("#selkies-font-attribution").querySelector("a");
+  f.document.activeElement = licenseLink;
+  f.event("pointerdown", { target: licenseLink });
+  clock.advance(100);
+  intervals.forEach(callback => callback());
+  clock.advance(1);
+  assert.strictEqual(f.document.activeElement, licenseLink, "font license link must keep native keyboard focus");
+  assert.strictEqual(licenseLink.getAttribute("href"), "third-party-fonts.html", "license stays within the deployment subfolder");
+  assert.strictEqual(licenseLink.getAttribute("target"), "_blank", "license opens without replacing the live desktop");
   const remote = new Element("canvas");
   remote.id = "videoCanvas";
   f.event("pointerdown", { target: remote });
