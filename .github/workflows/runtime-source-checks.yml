@@ -7,17 +7,23 @@ on:
       - "root/scripts/**"
       - "root/lsiopy/lib/python3.12/site-packages/selkies/**"
       - "root/etc/s6-overlay/s6-rc.d/**"
+      - "root/etc/fonts/**"
+      - "root/usr/share/selkies/selkies-dashboard/**"
       - "root/defaults/default.conf"
       - "Dockerfile"
       - "tests/**"
+      - ".github/workflows/runtime-source-checks.yml"
   pull_request:
     paths:
       - "root/scripts/**"
       - "root/lsiopy/lib/python3.12/site-packages/selkies/**"
       - "root/etc/s6-overlay/s6-rc.d/**"
+      - "root/etc/fonts/**"
+      - "root/usr/share/selkies/selkies-dashboard/**"
       - "root/defaults/default.conf"
       - "Dockerfile"
       - "tests/**"
+      - ".github/workflows/runtime-source-checks.yml"
 
 permissions:
   contents: read
@@ -30,6 +36,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install font validation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
       - name: Compile modified Python runtime
         run: |
           python -m compileall -q \
@@ -38,6 +51,7 @@ jobs:
             root/lsiopy/lib/python3.12/site-packages/selkies/selkies.py \
             root/lsiopy/lib/python3.12/site-packages/selkies/input_handler.py \
             root/lsiopy/lib/python3.12/site-packages/selkies/rust_native.py \
+            root/lsiopy/lib/python3.12/site-packages/selkies/desktop_fonts.py \
             root/lsiopy/lib/python3.12/site-packages/selkies/audio_mailbox.py
       - name: Run Python adapter tests
         run: |
@@ -45,6 +59,17 @@ jobs:
           python -m unittest discover -s tests -p 'test_container_download.py'
           python -m unittest discover -s tests -p 'test_rust_control_routes.py'
           python -m unittest discover -s tests -p 'test_upload_auth.py'
+          python -m unittest discover -s tests -p 'test_desktop_fonts.py'
+      - name: Validate browser typography integration
+        run: |
+          node --check root/usr/share/selkies/selkies-dashboard/src/selkies-runtime-overrides.js
+          node --check root/usr/share/selkies/selkies-dashboard/src/selkies-dock-download.js
+          node --check root/usr/share/selkies/selkies-dashboard/src/selkies-uploader-bridge.js
+          node tests/test_toolbox_layout.js
+          node tests/test_sidebar_scroll_render.js
+          node tests/test_dock_download_ui.js
+          node tests/test_dock_network_monitor.js
+          node tests/test_video_preferences_client.js
       - name: Validate shell scripts
         run: |
           bash -n root/scripts/start.sh

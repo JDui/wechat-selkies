@@ -281,20 +281,23 @@ LABEL org.opencontainers.image.description="WeChat Linux desktop with AMD Radeon
 # Remove the Intel-only repository/pin when reusing a previous runtime image.
 # The NAS supplies the amdgpu kernel driver and firmware; this installs userspace.
 RUN rm -f /etc/apt/sources.list.d/intel-graphics.list /etc/apt/preferences.d/intel-media
-RUN if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
-      apt-get update -o Acquire::Retries=5 && \
+RUN apt-get update -o Acquire::Retries=5 && \
+    apt-get install -y --no-install-recommends \
+      fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji && \
+    if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
       apt-get install -y --no-install-recommends \
-        mesa-va-drivers libdrm-amdgpu1 vainfo && \
-      rm -rf /var/lib/apt/lists/*; \
-    fi
+        mesa-va-drivers libdrm-amdgpu1 vainfo; \
+    fi && \
+    rm -rf /var/lib/apt/lists/*
 
-LABEL org.opencontainers.image.version="2.09"
+LABEL org.opencontainers.image.version="2.10"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple
 RUN /lsiopy/bin/pip install --no-cache-dir --no-deps --only-binary=:all: \
       --index-url "$PIXELFLUX_PIP_INDEX_URL" --upgrade pixelflux==2.2.3
 COPY /root /
+RUN fc-cache -f
 COPY --from=upload-sidecar-builder /build/target/release/selkies-upload-sidecar /usr/local/bin/selkies-upload-sidecar
 COPY --from=upload-sidecar-builder /build/target/release/libselkies_upload_sidecar.so /usr/local/lib/libselkies_upload_sidecar.so
 

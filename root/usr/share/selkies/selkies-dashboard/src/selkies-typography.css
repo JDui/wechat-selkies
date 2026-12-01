@@ -1,0 +1,42 @@
+/* Native UI fonts, with explicit CJK fallbacks for mixed-language controls.
+   These rules style browser text, not glyphs already drawn in the video stream. */
+:root {
+  --axi-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text",
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+    "Microsoft YaHei", "Noto Sans", "Noto Sans CJK SC", "Source Han Sans SC",
+    system-ui, sans-serif;
+  --axi-font-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono",
+    "Noto Sans Mono CJK SC", monospace;
+}
+
+html {
+  font-family: var(--axi-font-ui);
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  font-synthesis: none;
+  /* Apple browser hints; other platforms retain their native rasterizer. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  /* The upstream player injects a late body { font-family: sans-serif } rule. */
+  font-family: var(--axi-font-ui) !important;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--axi-font-mono);
+}

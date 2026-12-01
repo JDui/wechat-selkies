@@ -153,6 +153,12 @@ fi
 
 patch_openbox_right_click_menu
 
+# Configure text before any desktop apps start, including after X-stack recovery.
+# The same helper handles later DPI changes without discarding desktop settings.
+if ! /lsiopy/bin/python3 /lsiopy/lib/python3.12/site-packages/selkies/desktop_fonts.py; then
+    echo "[start] warning: desktop font settings could not be fully applied" >&2
+fi
+
 chmod 1777 /tmp 2>/dev/null || true
 configure_audio_environment
 start_tray

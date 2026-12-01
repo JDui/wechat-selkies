@@ -84,7 +84,7 @@
       ".selkies-uploader-panel{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;background:rgba(2,6,23,.42)}" +
       ".selkies-uploader-panel[hidden]{display:none!important}" +
       ".selkies-uploader-panel-card{display:flex;flex-direction:column;width:min(760px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));min-height:360px;overflow:hidden;background:#0f172a;border:1px solid rgba(148,163,184,.42);border-radius:16px;box-shadow:0 24px 80px rgba(2,6,23,.58)}" +
-      ".selkies-uploader-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:0 14px;background:linear-gradient(180deg,#172554,#0f172a);color:#e2e8f0;font:700 14px/1.2 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif}" +
+      ".selkies-uploader-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:0 14px;background:linear-gradient(180deg,#172554,#0f172a);color:#e2e8f0;font:600 14px/1.4 var(--axi-font-ui,system-ui)}" +
       ".selkies-uploader-panel-close{appearance:none;border:1px solid rgba(148,163,184,.4);border-radius:8px;background:rgba(15,23,42,.7);color:#cbd5e1;width:32px;height:30px;font-size:18px;line-height:1;cursor:pointer}" +
       ".selkies-uploader-panel-close:hover{background:#334155;color:#fff}" +
       ".selkies-uploader-panel-frame{display:block;flex:1;width:100%;min-height:0;border:0;background:#0f172a}" +
