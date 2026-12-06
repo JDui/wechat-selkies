@@ -704,7 +704,6 @@ struct DownloadLease {
     session_id: String,
     session_epoch: u64,
     complete: bool,
-    _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl Drop for DownloadLease {
@@ -719,6 +718,7 @@ struct DownloadStreamState {
     file: tokio::fs::File,
     lease: DownloadLease,
     remaining: u64,
+    _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
 fn content_disposition_name(name: &str) -> String {
@@ -799,8 +799,6 @@ async fn download_stream(
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "session-expired", "session expired"));
     }
     let manager = state.downloads.as_ref().ok_or_else(download_disabled)?.clone();
-    let permit = manager.try_stream_permit()
-        .map_err(|error| ApiError::new(StatusCode::TOO_MANY_REQUESTS, "download-busy", error))?;
     let (session_id, session_epoch) = manager.current_identity()
         .map_err(|error| ApiError::new(StatusCode::UNAUTHORIZED, "session-expired", error))?;
     let info = manager.verify_file(&id, &query.token, &session_id, session_epoch)
@@ -808,12 +806,18 @@ async fn download_stream(
     // Install the guard before any await so cancellation cannot strand the job.
     let lease = DownloadLease {
         manager: manager.clone(), id, token: query.token, session_id, session_epoch,
-        complete: false, _permit: permit,
+        complete: false,
     };
+    // Only verified jobs can wait for a slot, and each job has one active lease.
+    let permit = manager.stream_permit().await
+        .map_err(|error| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "download-busy", error))?;
+    if !manager.session_matches(&lease.session_id, lease.session_epoch) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "session-expired", "session expired"));
+    }
     let path = manager.cache_file(&lease.id)
         .map_err(|error| ApiError::new(StatusCode::GONE, "download-expired", error))?;
     let file = tokio::fs::File::open(path).await.map_err(internal_error)?;
-    let stream_state = DownloadStreamState { file, lease, remaining: info.size };
+    let stream_state = DownloadStreamState { file, lease, remaining: info.size, _permit: permit };
     let stream = futures_util::stream::try_unfold(stream_state, |mut stream_state| async move {
         if stream_state.remaining == 0 {
             stream_state.lease.complete = true;

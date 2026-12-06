@@ -292,8 +292,10 @@ RUN apt-get update -o Acquire::Retries=5 && \
 
 # Install original SC fonts in the final stage, including reused application bases.
 # The installer verifies the pinned official archive and removes its temporary ZIP.
-COPY scripts/install_harmony_fonts.py /tmp/install_harmony_fonts.py
-RUN python3 /tmp/install_harmony_fonts.py && rm /tmp/install_harmony_fonts.py
+COPY scripts/install_harmony_fonts.py scripts/install_misans_fonts.py /tmp/
+RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
+    PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
+    rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
 
 LABEL org.opencontainers.image.version="2.11"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use

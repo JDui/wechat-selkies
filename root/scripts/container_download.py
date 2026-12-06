@@ -106,7 +106,8 @@ class Downloads:
                 self.phase = "target" if fields.get("accepted", fields.get("uri_list", False)) else "unsupported"
             elif phase == "armed":
                 self.phase = "dragging"
-            elif phase in ("idle", "leave", "cancelled") and self.phase not in ("preparing", "error"):
+            elif phase == "received" or (
+                    phase in ("idle", "leave", "cancelled") and self.phase != "error"):
                 self.phase = "idle"
 
     def submit(self, files, lease):
@@ -168,7 +169,7 @@ class Downloads:
             phase = self.phase if own else "idle"
             error = self.error if own else ""
             error_id = self.error_id if own else ""
-            if own and jobs:
+            if own and jobs and phase not in ("dragging", "target", "unsupported", "error"):
                 preparing = next((job for job in jobs if job.get("state") == "preparing"), None)
                 failed = next((job for job in jobs if job.get("state") == "error"), None)
                 if preparing:

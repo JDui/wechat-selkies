@@ -32,9 +32,11 @@ SOCKET_TIMEOUT_SECONDS = 30
 DOWNLOAD_TIMEOUT_SECONDS = 180
 
 
-def download_archive(destination):
+def download_archive(destination, *, url=None, max_bytes=None):
     """Download only during a build, with bounded size, retries and timeouts."""
-    request = urllib.request.Request(ARCHIVE_URL, headers={"User-Agent": "wechat-selkies-font-installer"})
+    url = ARCHIVE_URL if url is None else url
+    max_bytes = MAX_ARCHIVE_BYTES if max_bytes is None else max_bytes
+    request = urllib.request.Request(url, headers={"User-Agent": "wechat-selkies-font-installer"})
     for attempt in range(DOWNLOAD_ATTEMPTS):
         try:
             deadline = time.monotonic() + DOWNLOAD_TIMEOUT_SECONDS
@@ -47,18 +49,18 @@ def download_archive(destination):
                     total = 0
                     while True:
                         if time.monotonic() > deadline:
-                            raise TimeoutError("HarmonyOS font download exceeded its time limit")
+                            raise TimeoutError("Font download exceeded its time limit")
                         chunk = read_chunk(1024 * 1024)
                         if time.monotonic() > deadline:
-                            raise TimeoutError("HarmonyOS font download exceeded its time limit")
+                            raise TimeoutError("Font download exceeded its time limit")
                         if not chunk:
                             break
                         total += len(chunk)
-                        if total > MAX_ARCHIVE_BYTES:
-                            raise ValueError("HarmonyOS font archive exceeds the size limit")
+                        if total > max_bytes:
+                            raise ValueError("Font archive exceeds the size limit")
                         output.write(chunk)
             if total == 0:
-                raise ValueError("HarmonyOS font archive is empty")
+                raise ValueError("Font archive is empty")
             return
         except (OSError, urllib.error.URLError, http.client.HTTPException):
             if attempt + 1 == DOWNLOAD_ATTEMPTS:

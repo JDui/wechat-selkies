@@ -21,8 +21,8 @@
     "#selkies-bottom-action-dock svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;filter:drop-shadow(0 1px 1px #00132466)}" +
     "#selkies-bottom-action-dock-shell[data-position='top'] [data-dock-action='dock-collapse'] svg{transform:rotate(180deg)}" +
     "#selkies-bottom-action-dock-shell[data-pointer-held='1'] #selkies-bottom-action-dock,#selkies-bottom-action-dock-shell[data-pointer-held='1'] #selkies-bottom-split-popover,#selkies-bottom-action-dock-shell[data-pointer-held='1'] #selkies-bottom-dock-collapsed-toggle{pointer-events:none}" +
-    "#selkies-dock-download-hint{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:7px 12px;border-radius:14px;border:1px solid rgba(224,246,255,.46);background:linear-gradient(155deg,#ffffff24,#ffffff05),rgba(13,21,35,.88);backdrop-filter:blur(6px) saturate(120%);-webkit-backdrop-filter:blur(6px) saturate(120%);color:#f5fbff;text-shadow:none;box-shadow:inset 0 1px 1px #ffffff45,0 4px 14px #001a3026;font:500 13px/1.5 var(--axi-font-ui,system-ui);white-space:normal;width:max-content;max-width:min(280px,82vw);text-align:center;pointer-events:auto}" +
-    "#selkies-bottom-action-dock-shell[data-pointer-held='1'] #selkies-dock-download-hint{pointer-events:none}" +
+    "#selkies-dock-download-hint{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:7px 12px;border-radius:14px;border:1px solid rgba(224,246,255,.46);background:linear-gradient(155deg,#ffffff24,#ffffff05),rgba(13,21,35,.88);backdrop-filter:blur(6px) saturate(120%);-webkit-backdrop-filter:blur(6px) saturate(120%);color:#f5fbff;text-shadow:none;box-shadow:inset 0 1px 1px #ffffff45,0 4px 14px #001a3026;font:500 13px/1.5 var(--axi-font-ui,system-ui);white-space:normal;width:max-content;max-width:min(280px,82vw);text-align:center;pointer-events:none}" +
+    "#selkies-dock-download-hint a{pointer-events:auto}#selkies-bottom-action-dock-shell[data-pointer-held='1'] #selkies-dock-download-hint a{pointer-events:none}" +
     "#selkies-dock-download-hint[hidden]{display:none}#selkies-dock-download-hint a{display:block;color:#a5f3fc}" +
     "#selkies-bottom-action-dock-shell[data-position='top'] #selkies-dock-download-hint{top:calc(100% + 12px);bottom:auto}" +
     "#selkies-bottom-action-dock-shell[data-drop-phase='target'] #selkies-bottom-action-dock{border-color:#a5f3fc;animation:axi-drop-breathe 1.4s ease-in-out infinite}" +
@@ -106,8 +106,8 @@
     if (label.textContent !== dropText) label.textContent = dropText;
     var jobs = state.jobs || [], latest = jobs[jobs.length - 1];
     if (!active && (phase === "error" || (latest && latest.state === "error"))) {
-      var error = latest && latest.state === "error" ? latest.error : state.error;
-      var errorKey = state.error_id || error;
+      var error = state.error || (latest && latest.error);
+      var errorKey = state.error_id || (latest && latest.id) || error;
       showNotice(hint, "error:" + errorKey, friendlyError(error), null, 4000);
     } else if (phase === "unsupported") showNotice(hint, "unsupported:" + dragSerial, "请拖入已下载的普通文件", null, 4000);
     (state.jobs || []).forEach(function (job) {

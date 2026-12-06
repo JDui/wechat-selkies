@@ -111,8 +111,8 @@ class FontconfigPolicyTests(unittest.TestCase):
             if self.match(family)[0] != family:
                 self.skipTest(f"{family} not installed")
 
-    def make_environment(self, with_harmony):
-        suffix = "harmony" if with_harmony else "fallback"
+    def make_environment(self, with_harmony, with_misans=False):
+        suffix = "misans" if with_misans else "harmony" if with_harmony else "fallback"
         config = Path(self.temporary.name) / f"{suffix}.conf"
         policies = ROOT / "root/etc/fonts/conf.d"
         # Preserve Fontconfig's real top-level normalization (including "sans"
@@ -133,11 +133,16 @@ class FontconfigPolicyTests(unittest.TestCase):
                 font_directory = Path(font_directory).resolve()
                 self.assertTrue(font_directory.is_dir(), f"font test directory missing: {font_directory}")
                 ET.SubElement(document, "dir").text = str(font_directory)
-        else:
-            # Exercise the fallback even when the host already has HarmonyOS.
+        excluded = []
+        if not with_harmony:
+            excluded.append("HarmonyOS Sans SC")
+        if not with_misans:
+            excluded.append("MiSans")
+        if excluded:
             reject = ET.SubElement(ET.SubElement(document, "selectfont"), "rejectfont")
-            family = ET.SubElement(ET.SubElement(reject, "pattern"), "patelt", {"name": "family"})
-            ET.SubElement(family, "string").text = "HarmonyOS Sans SC"
+            for name in excluded:
+                family = ET.SubElement(ET.SubElement(reject, "pattern"), "patelt", {"name": "family"})
+                ET.SubElement(family, "string").text = name
         for name in self.PACKAGE_CONFIGS:
             path = policies / name
             if not path.exists():
@@ -220,6 +225,18 @@ class FontconfigPolicyTests(unittest.TestCase):
         for pattern in ("sans-serif:lang=ar:charset=645", "sans-serif:lang=he:charset=5d0", "sans-serif:lang=th:charset=e01"):
             with self.subTest(script_fallback=pattern):
                 self.assertEqual(self.match(pattern, self.harmony_environment)[0], self.match(pattern)[0])
+
+    def test_misans_is_default_for_simplified_chinese_and_latin(self):
+        environment = self.make_environment(with_harmony=True, with_misans=True)
+        if self.match("MiSans", environment)[0] != "MiSans":
+            self.skipTest("MiSans not installed")
+        for weight, style in (("regular", "Regular"), ("medium", "Medium"), ("bold", "Bold")):
+            with self.subTest(weight=weight):
+                match = self.match(f"sans-serif:lang=zh-cn:weight={weight}", environment)
+                self.assertEqual(match[0], "MiSans")
+                self.assertEqual(Path(match[-1]).name, f"MiSans-{style}.ttf")
+        self.assertEqual(self.match("sans-serif:lang=en", environment)[0], "MiSans")
+        self.assertEqual(self.match("sans-serif:lang=ja", environment)[0], "Noto Sans CJK JP")
 
     def test_color_emoji_bitmap_is_preserved(self):
         for environment in (self.environment, self.harmony_environment):

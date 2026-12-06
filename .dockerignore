@@ -22,7 +22,8 @@ config
 tests
 docs
 
-# Include only the build-time font installer; keep diagnostic scripts excluded.
+# Include only the build-time font installers; keep diagnostic scripts excluded.
 !scripts
 scripts/*
 !scripts/install_harmony_fonts.py
+!scripts/install_misans_fonts.py

@@ -88,6 +88,12 @@ class NativeTests(unittest.TestCase):
                     if PRODUCTION:
                         env.update(SELKIES_DROP_CACHE=str(Path(folder) / "cache"),
                                    SELKIES_DROP_SOURCE_ROOTS=str(source_folder), SELKIES_DROP_MIN_FREE_BYTES="0")
+                        state_path = Path(folder) / "session.json"
+                        state_path.write_text('{"session_id":"test","session_epoch":1}')
+                        env.update(SELKIES_SESSION_STATE_PATH=str(state_path),
+                                   SELKIES_UPLOAD_DIR=str(Path(folder) / "uploads"),
+                                   SELKIES_UPLOAD_LISTEN="127.0.0.1:38084", SELKIES_UPLOAD_PORT="38084")
+                        start(["/usr/local/bin/selkies-upload-sidecar"])
                         runner = '''import sys, time, threading, json
 sys.path.insert(0, "/workspace/root/scripts")
 from container_download import Downloads
@@ -168,6 +174,11 @@ asyncio.run(scope["send_x11_mouse"](obj,900,600,0,0))
                     else:
                         wait_for(lambda: len(list((Path(folder) / "cache").glob("*.data"))) == 1)
                         self.assertEqual(next((Path(folder) / "cache").glob("*.data")).read_bytes(), b"XDND probe file\n")
+                        mouse("mousemove", "210", "150", "mousedown", "1", "sleep", ".2",
+                              "mousemove", "250", "190", "sleep", ".3")
+                        subprocess.run(["/lsiopy/bin/python3", "-c", driver], env=env, check=True, timeout=5)
+                        wait_for(lambda: sum(e["phase"] == "received" for e in events()) == 2)
+                        wait_for(lambda: len(list((Path(folder) / "cache").glob("*.data"))) == 2)
                     self.assertEqual(path.read_bytes(), b"XDND probe file\n")
                     before = sum(e["phase"] == "received" for e in events())
                     mouse("mousemove", "210", "150", "mousedown", "1", "sleep", ".2",

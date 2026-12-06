@@ -138,8 +138,10 @@ def run(manager):
             connection.flush()
 
     def reset(phase):
-        nonlocal source, accepted, awaiting_selection
+        nonlocal source, accepted, awaiting_selection, release_grace
         source, accepted, awaiting_selection = None, False, False
+        if phase in ("received", "rejected", "cancelled"):
+            release_grace = 0
         emit(phase)
 
     emit("ready", window=target.id, rect=rect)
@@ -151,7 +153,8 @@ def run(manager):
                 # for pointer/selection queries while nobody can use downloads.
                 select.select([connection.fileno()], [], [], 0.5)
                 continue
-            if current_rect and list(current_rect) != list(rect):
+            resized = bool(current_rect and list(current_rect) != list(rect))
+            if resized:
                 rect = current_rect
                 x, y, width, height = rect
                 target.configure(x=x, y=y, width=width, height=height)
@@ -169,14 +172,16 @@ def run(manager):
             should_arm = should_arm or (current_rect and armed and time.monotonic() < release_grace)
             # Retain the target until SelectionNotify after button release.
             should_arm = bool(current_rect and (should_arm or awaiting_selection))
-            if should_arm != armed:
+            if should_arm != armed or resized:
+                changed = should_arm != armed
                 armed = should_arm
                 target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted,
                                         0, 0, [(0, 0, width, height)] if armed else [])
                 if armed:
                     target.configure(stack_mode=X.Above)
                 connection.flush()
-                emit("armed" if armed else "idle")
+                if changed:
+                    emit("armed" if armed else "idle")
             selection_changed = False
             while connection.pending_events():
                 event = connection.next_event()

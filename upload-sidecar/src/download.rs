@@ -230,11 +230,15 @@ impl DownloadManager {
         };
         {
             let mut jobs = self.jobs.lock().unwrap_or_else(|error| error.into_inner());
-            if jobs.values().any(|job| job.state == "preparing") {
-                return Err("already-preparing".into());
-            }
             if jobs.len() >= self.config.max_jobs {
-                return Err("queue-full".into());
+                let completed = jobs.iter()
+                    .filter(|(_, job)| matches!(job.state.as_str(), "sent" | "error"))
+                    .min_by_key(|(_, job)| job.expires_at)
+                    .map(|(id, _)| id.clone());
+                match completed {
+                    Some(id) => { jobs.remove(&id); }
+                    None => return Err("queue-full".into()),
+                }
             }
             jobs.insert(id.clone(), job);
         }
@@ -296,8 +300,8 @@ impl DownloadManager {
         DownloadStatus { ok: true, jobs: selected }
     }
 
-    pub fn try_stream_permit(&self) -> Result<OwnedSemaphorePermit, String> {
-        self.stream_permits.clone().try_acquire_owned().map_err(|_| "download-busy".into())
+    pub async fn stream_permit(&self) -> Result<OwnedSemaphorePermit, String> {
+        self.stream_permits.clone().acquire_owned().await.map_err(|_| "download-busy".into())
     }
 
     pub fn verify_file(
@@ -320,8 +324,9 @@ impl DownloadManager {
     }
 
     pub fn finish_file(&self, id: &str, token: &str, session_id: &str, session_epoch: u64, success: bool) {
-        let mut jobs = self.jobs.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(job) = jobs.get_mut(id) {
+        {
+            let mut jobs = self.jobs.lock().unwrap_or_else(|error| error.into_inner());
+            let Some(job) = jobs.get_mut(id) else { return; };
             if job.session_id != session_id || job.session_epoch != session_epoch ||
                 !constant_time_eq(job.token.as_bytes(), token.as_bytes()) {
                 return;
@@ -330,6 +335,12 @@ impl DownloadManager {
             job.state = if success { "sent" } else { "ready" }.into();
             job.used = success;
             job.expires_at = job.expires_at.min(unix_seconds().saturating_add(if success { 15 } else { 60 }));
+            if success {
+                job.size = 0;
+            }
+        }
+        if success {
+            let _ = fs::remove_file(self.config.cache_root.join(format!("{id}.data")));
         }
     }
 
@@ -721,6 +732,48 @@ mod tests {
         assert_eq!(status.jobs[0].state, "sent");
         assert!(status.jobs[0].token.is_none());
         assert!(manager.verify_file(&job.id, &token, "sid_test", 42).is_err());
+    }
+
+    #[tokio::test]
+    async fn accepts_a_second_drop_while_the_first_is_preparing() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut config = test_config(temp.path());
+        config.max_jobs = 2;
+        fs::write(&config.state_path, br#"{"session_id":"sid_test","session_epoch":42}"#).unwrap();
+        let first = config.source_roots[0].join("first.txt");
+        let second = config.source_roots[0].join("second.txt");
+        fs::write(&first, b"first").unwrap();
+        fs::write(&second, b"second").unwrap();
+
+        let max_concurrency = config.max_concurrency as u32;
+        let manager = Arc::new(DownloadManager::new(config).unwrap());
+        let permits = manager.permits.clone().acquire_many_owned(max_concurrency).await.unwrap();
+        let client = "a".repeat(32);
+        let first_job = manager.create_job(first.to_string_lossy().into_owned(),
+                                           "sid_test".into(), 42, client.clone()).await.unwrap();
+        let second_job = manager.create_job(second.to_string_lossy().into_owned(),
+                                            "sid_test".into(), 42, client.clone()).await.unwrap();
+        assert_eq!(first_job.state, "preparing");
+        assert_eq!(second_job.state, "preparing");
+        drop(permits);
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let jobs = manager.status("sid_test", 42, &client).jobs;
+                if jobs.len() == 2 && jobs.iter().all(|job| job.state == "ready") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("both drops should be ready");
+        assert_eq!(fs::read(manager.cache_file(&first_job.id).unwrap()).unwrap(), b"first");
+        assert_eq!(fs::read(manager.cache_file(&second_job.id).unwrap()).unwrap(), b"second");
+        let token = manager.get_job_status(&first_job.id, true).unwrap().token.unwrap();
+        manager.verify_file(&first_job.id, &token, "sid_test", 42).unwrap();
+        manager.finish_file(&first_job.id, &token, "sid_test", 42, true);
+        assert!(!manager.cache_file(&first_job.id).unwrap().exists());
+        manager.create_job(first.to_string_lossy().into_owned(),
+                           "sid_test".into(), 42, client).await.unwrap();
     }
 
     #[test]

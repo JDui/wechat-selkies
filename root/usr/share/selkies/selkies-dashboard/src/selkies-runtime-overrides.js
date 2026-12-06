@@ -7015,9 +7015,9 @@
       '<div class="selkies-repair-note">测试会在 5 秒倒计时后触发。</div>' +
       "</div></details>" +
       '<details class="selkies-tool-group" id="selkies-font-attribution">' +
-      '<summary class="selkies-tool-group-summary"><span>容器字体：HarmonyOS Sans</span><span class="selkies-tool-group-hint">授权说明</span></summary>' +
+      '<summary class="selkies-tool-group-summary"><span>容器字体：MiSans</span><span class="selkies-tool-group-hint">授权说明</span></summary>' +
       '<div class="selkies-tool-group-body">' +
-      '<div class="selkies-repair-note">容器桌面内含 HarmonyOS Sans 字体。</div>' +
+      '<div class="selkies-repair-note">容器桌面默认使用小米 MiSans，并提供华为 HarmonyOS Sans。</div>' +
       '<div class="selkies-repair-note">Copyright 2021 Huawei Device Co., Ltd.</div>' +
       '<a class="selkies-link-btn" href="third-party-fonts.html" target="_blank" rel="noopener noreferrer">查看字体许可与来源</a>' +
       "</div></details>" +

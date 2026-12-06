@@ -63,6 +63,16 @@ class DownloadAdapterTests(unittest.TestCase):
         self.assertEqual(status["phase"], "idle")
         self.assertEqual(status["jobs"][0]["token"], "token")
 
+    def test_previous_jobs_do_not_hide_the_next_drag(self):
+        for state in ("preparing", "ready", "sent", "error"):
+            with self.subTest(state=state):
+                payload = {"ok": True, "jobs": [{"id": "previous", "state": state}]}
+                self.manager.event("position", accepted=True)
+                with mock.patch.object(self.manager, "_sidecar_request", return_value=(200, payload)):
+                    status = self.manager.status(self.identity, self.client)
+                self.assertEqual(status["phase"], "target")
+                self.assertEqual(status["jobs"], payload["jobs"])
+
     def test_adapter_has_no_python_copy_or_stream_worker(self):
         self.assertFalse(hasattr(self.manager, "copy"))
         self.assertFalse(hasattr(self.manager, "open_source"))
