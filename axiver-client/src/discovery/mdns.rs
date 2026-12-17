@@ -143,7 +143,7 @@ pub fn discover_lan(
                     .map_err(|error| format!("局域网地址无效：{error}"))?;
                     result = Some(Endpoint {
                         url,
-                        socket: target_socket,
+                        socket: Some(target_socket),
                         kind: TargetKind::Lan,
                         identity_port: Some(http_port),
                     });

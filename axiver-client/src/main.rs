@@ -22,6 +22,7 @@ use tauri::{
 const TRAY_ID: &str = "axiver-tray";
 
 fn main() {
+    let startup = std::time::Instant::now();
     platform_windows::configure_webview_certificate_policy();
     let root = config::portable_root();
     let data_directory = root.join("axiver-client-data");
@@ -64,6 +65,21 @@ fn main() {
                 include_str!("../ui/remote-compat/ime-guard.js").to_string(),
                 session_origin.clone(),
             )?;
+            host.show()?;
+            axiver_client::connection_log::record(
+                "window_shown",
+                startup.elapsed().as_millis(),
+                "remote",
+            );
+            let manager = Arc::new(ConnectionManager::new(
+                app.handle().clone(),
+                remote.clone(),
+                remote.url()?,
+                config_state.clone(),
+                session_origin.clone(),
+            ));
+            app.manage(manager.clone());
+            manager.start();
             let tool = webview::build_tool(&host, data_directory.clone(), session_origin.clone())?;
             let shell = webview::build_shell(&host, data_directory.clone())?;
             let ui = Arc::new(UiController::new(app.handle().clone()));
@@ -74,13 +90,6 @@ fn main() {
             downloads.start_progress_clock();
             axiver_client::downloads::install(&remote, downloads.clone())?;
             axiver_client::downloads::install(&tool, downloads.clone())?;
-            let manager = Arc::new(ConnectionManager::new(
-                app.handle().clone(),
-                remote.clone(),
-                remote.url()?,
-                config_state.clone(),
-                session_origin.clone(),
-            ));
             app.manage(Arc::new(CoreState {
                 manager: manager.clone(),
                 config: config_state.clone(),
@@ -99,10 +108,13 @@ fn main() {
                 host.clone(),
                 db_error_state.clone(),
             )?;
-            host.show()?;
             let _ = host.set_focus();
             let _ = remote.set_focus();
-            manager.start();
+            axiver_client::connection_log::record(
+                "shell_ready",
+                startup.elapsed().as_millis(),
+                "controls",
+            );
             axiver_client::backdrop::start(app.handle().clone());
             Ok(())
         })

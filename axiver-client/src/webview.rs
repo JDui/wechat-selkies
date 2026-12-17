@@ -6,7 +6,7 @@
 //! (plus same-host scheme/port switches needed by PIN redirects). Cross-site
 //! navigations and non-uploader popups are routed to the system browser.
 
-use crate::app_state::CoreState;
+use crate::connection::ConnectionManager;
 use crate::platform_windows::open_in_default_browser;
 use crate::protocol::{REMOTE_LABEL, SHELL_LABEL, TOOL_LABEL};
 use std::{
@@ -89,6 +89,7 @@ pub fn build_remote(
 
     let builder = WebviewBuilder::new(REMOTE_LABEL, WebviewUrl::App("waiting.html".into()))
         .data_directory(data_directory)
+        .initialization_script_for_all_frames(include_str!("../ui/remote-compat/first-frame.js"))
         .initialization_script(ime_guard_script)
         .enable_clipboard_access()
         .disable_drag_drop_handler()
@@ -136,8 +137,8 @@ pub fn build_remote(
             if !matches!(payload.url().scheme(), "http" | "https") {
                 return;
             }
-            if let Some(state) = window.app_handle().try_state::<Arc<CoreState>>() {
-                state.manager.on_page_finished(payload.url());
+            if let Some(manager) = window.app_handle().try_state::<Arc<ConnectionManager>>() {
+                manager.on_page_finished(payload.url());
             }
         });
     let remote = host.add_child(

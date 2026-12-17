@@ -9,7 +9,7 @@ pub mod subnet;
 
 use serde::{Deserialize, Serialize};
 use std::{
-    net::{SocketAddr, TcpStream, ToSocketAddrs},
+    net::{SocketAddr, TcpStream},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -38,7 +38,7 @@ pub enum TargetKind {
 #[derive(Clone, Debug)]
 pub struct Endpoint {
     pub url: Url,
-    pub socket: SocketAddr,
+    pub socket: Option<SocketAddr>,
     pub kind: TargetKind,
     pub identity_port: Option<u16>,
 }
@@ -72,37 +72,22 @@ impl CancelToken {
     }
 }
 
-pub enum WanError {
-    InvalidUrl,
-    DnsFailed,
-    TcpUnreachable,
-}
-
-/// Resolve and TCP-probe the configured WAN URL (DNS + connect within
-/// PROBE_TIMEOUT, legacy semantics).
-pub fn resolve_wan(value: &str) -> Result<Endpoint, WanError> {
-    let url = Url::parse(value).map_err(|_| WanError::InvalidUrl)?;
-    let host = url.host_str().ok_or(WanError::InvalidUrl)?;
-    let port = url.port_or_known_default().ok_or(WanError::InvalidUrl)?;
-    let addresses = (host, port)
-        .to_socket_addrs()
-        .map_err(|_| WanError::DnsFailed)?
-        .collect::<Vec<_>>();
-    if addresses.is_empty() {
-        return Err(WanError::DnsFailed);
+/// WebView2 owns WAN DNS, proxy selection and address-family fallback.
+pub fn wan_target(value: &str) -> Option<Endpoint> {
+    let url = Url::parse(value).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return None;
     }
-    addresses
-        .into_iter()
-        .find(|address| TcpStream::connect_timeout(address, PROBE_TIMEOUT).is_ok())
-        .map(|socket| Endpoint {
-            url,
-            socket,
-            kind: TargetKind::Wan,
-            identity_port: None,
-        })
-        .ok_or(WanError::TcpUnreachable)
+    Some(Endpoint {
+        url,
+        socket: None,
+        kind: TargetKind::Wan,
+        identity_port: None,
+    })
 }
 
-pub fn endpoint_is_alive(endpoint: &Endpoint) -> bool {
-    TcpStream::connect_timeout(&endpoint.socket, PROBE_TIMEOUT).is_ok()
+pub fn endpoint_is_alive(endpoint: &Endpoint) -> Option<bool> {
+    endpoint
+        .socket
+        .map(|socket| TcpStream::connect_timeout(&socket, PROBE_TIMEOUT).is_ok())
 }

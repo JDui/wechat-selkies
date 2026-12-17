@@ -21,6 +21,10 @@ pub fn start(app: tauri::AppHandle) {
             } else {
                 500
             }));
+            if !ui.tool_active() && !app.try_state::<Arc<crate::app_state::CoreState>>()
+                .is_some_and(|state| state.manager.is_ready()) {
+                continue;
+            }
             let Some(host) = app.get_window(MAIN_LABEL) else {
                 break;
             };

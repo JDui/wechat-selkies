@@ -105,7 +105,7 @@ pub fn probe_identity_address(
     let url = Url::parse(&format!("{scheme}://{address}:{target_port}{path}")).ok()?;
     Some(Endpoint {
         url,
-        socket,
+        socket: Some(socket),
         kind: TargetKind::Lan,
         identity_port: Some(http_port),
     })

@@ -1,9 +1,9 @@
 //! Concurrent discovery. Only the connection owner selects/navigates a result.
 use super::{
-    CancelToken, DISCOVERY_TIMEOUT, Endpoint, TargetKind, WanError,
+    CancelToken, DISCOVERY_TIMEOUT, Endpoint, TargetKind,
     mdns::{LanOutcome, discover_lan},
-    resolve_wan,
     subnet::{probe_identity_address, scan_lan_subnets},
+    wan_target,
 };
 use mdns_sd::ServiceDaemon;
 use serde::{Deserialize, Serialize};
@@ -134,23 +134,9 @@ impl DiscoveryRace {
                 });
             });
         };
-        // Start WAN first, without waiting for mDNS or a subnet timeout.
-        if !wide_url.trim().is_empty() {
-            let value = wide_url.to_string();
-            spawn(
-                "wan",
-                Box::new(move |_| {
-                    resolve_wan(&value).map(Some).map_err(|error| {
-                        match error {
-                            WanError::InvalidUrl => "广域地址格式无效",
-                            WanError::DnsFailed => "广域地址 DNS 解析失败",
-                            WanError::TcpUnreachable => "广域地址 TCP 不可达",
-                        }
-                        .to_string()
-                    })
-                }),
-            );
-        }
+        let wan = wan_target(wide_url);
+        let scan = wan.is_none();
+        let wan_ready = wan.map(|target| (Instant::now(), target));
         for (ip, port, path) in fast_candidates(cache_path, name, wide_url) {
             let name = name.to_string();
             spawn(
@@ -194,16 +180,22 @@ impl DiscoveryRace {
                 }),
             );
         }
-        let name = name.to_string();
-        spawn(
-            "subnet",
-            Box::new(move |token| Ok(scan_lan_subnets(&name, &token, token.my_generation).0)),
-        );
+        // Only fan out to the subnet when the fast paths are unavailable.
+        if scan {
+            let name = name.to_string();
+            spawn(
+                "subnet",
+                Box::new(move |token| {
+                    thread::sleep(Duration::from_millis(150));
+                    Ok(scan_lan_subnets(&name, &token, token.my_generation).0)
+                }),
+            );
+        }
         Self {
             receiver,
             stop,
             remaining,
-            wan_ready: None,
+            wan_ready,
         }
     }
 
@@ -241,7 +233,7 @@ mod tests {
     fn endpoint(kind: TargetKind) -> Endpoint {
         Endpoint {
             url: Url::parse("http://127.0.0.1/").unwrap(),
-            socket: "127.0.0.1:80".parse().unwrap(),
+            socket: None,
             kind,
             identity_port: None,
         }

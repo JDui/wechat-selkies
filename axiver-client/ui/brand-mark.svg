@@ -1,10 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>AXIVER</title>
   <defs>
-    <linearGradient id="glass" x1="32" y1="16" x2="218" y2="242" gradientUnits="userSpaceOnUse"><stop stop-color="#748f9e"/><stop offset=".5" stop-color="#3b5367"/><stop offset="1" stop-color="#263a4e"/></linearGradient>
-    <linearGradient id="edge" x1="46" y1="16" x2="210" y2="240" gradientUnits="userSpaceOnUse"><stop stop-color="#f0faff" stop-opacity=".85"/><stop offset=".5" stop-color="#f0faff" stop-opacity=".2"/><stop offset="1" stop-color="#b6e9f4" stop-opacity=".5"/></linearGradient>
-    <linearGradient id="link" x1="62" y1="70" x2="194" y2="182" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#b4edf6"/></linearGradient>
+    <linearGradient id="tile" x1="44" y1="12" x2="215" y2="252" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#060b35"/><stop offset=".44" stop-color="#001c41"/>
+      <stop offset=".77" stop-color="#003e53"/><stop offset="1" stop-color="#006469"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="126" y1="83" x2="203" y2="126" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00a68a"/><stop offset=".32" stop-color="#23f2c3"/>
+      <stop offset=".66" stop-color="#48f9cc"/><stop offset="1" stop-color="#00efc5"/>
+    </linearGradient>
+    <linearGradient id="front" x1="86" y1="107" x2="152" y2="140" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f6fcff"/><stop offset=".5" stop-color="#dcfbfa"/><stop offset="1" stop-color="#affae9"/>
+    </linearGradient>
   </defs>
-  <rect x="9" y="9" width="238" height="238" rx="66" fill="url(#glass)" stroke="url(#edge)" stroke-width="3"/>
-  <path d="M62 182 113 78C119 66 137 66 143 78L194 182M91 148H165" stroke="url(#link)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="m106 174 44-47" stroke="#6ad9eb" stroke-width="16" stroke-linecap="round"/>
+  <rect x="9" y="9" width="238" height="238" rx="64" fill="url(#tile)"/>
+  <path fill="url(#fold)" d="M117 77 142 55Q148 54 151 60L214 202Q214.5 203 213 203H173Q172 203 171.5 202L158 171Q143 173 125 177L173 142 150 139Z"/>
+  <path fill="url(#front)" d="M43 202 106.5 59Q109 54 115 54H142Q148.5 54 151 60Q149 59 146.5 63L108.5 135Q157 137 173 142Q172.8 142.6 172 142.7L101 155Q94 156 91 163L74 202Q73.6 203 72.5 203H44Q42.5 203 43 202Z"/>
 </svg>

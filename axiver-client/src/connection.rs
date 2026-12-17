@@ -30,6 +30,7 @@ use url::Url;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ManagerCommand {
     Reconnect,
+    Refresh,
     Shutdown,
 }
 
@@ -43,7 +44,7 @@ struct ManagerInner {
     config: Arc<Mutex<crate::protocol::ClientConfigV1>>,
     session_origin: Arc<Mutex<Option<String>>>,
     page_loaded: AtomicBool,
-    attempt_started: Mutex<Option<Instant>>,
+    document_finished: AtomicBool,
 }
 
 pub struct ConnectionManager {
@@ -73,7 +74,7 @@ impl ConnectionManager {
                 config,
                 session_origin,
                 page_loaded: AtomicBool::new(false),
-                attempt_started: Mutex::new(None),
+                document_finished: AtomicBool::new(false),
             }),
             commands,
             receiver: Mutex::new(Some(receiver)),
@@ -135,7 +136,10 @@ impl ConnectionManager {
             }
             snapshot.page_loaded = Some(false);
         }
+        self.inner.document_finished.store(false, Ordering::SeqCst);
+        self.inner.page_loaded.store(false, Ordering::SeqCst);
         let _ = self.inner.remote.reload();
+        let _ = self.commands.send(ManagerCommand::Refresh);
         self.update(|snapshot| {
             if matches!(
                 snapshot.phase,
@@ -149,34 +153,63 @@ impl ConnectionManager {
         });
     }
 
-    /// Called from the remote window's page-load handler. A load only counts
-    /// as "connected" for the current session origin; it never claims more
-    /// than "page loaded" (spec section 5.1).
+    pub fn is_ready(&self) -> bool {
+        self.inner.page_loaded.load(Ordering::SeqCst)
+    }
+
+    // Finished also fires for WebView2 error documents. Check the document
+    // separately on the worker, never block the UI thread on script execution.
     pub fn on_page_finished(&self, url: &Url) {
-        let session_origin = self
+        let expected = self
             .inner
             .session_origin
             .lock()
             .ok()
-            .and_then(|guard| guard.clone());
-        let Some(expected) = session_origin else {
-            return;
-        };
-        let Some(origin) = crate::webview::http_origin(url) else {
-            return;
-        };
-        if origin != expected {
-            return;
-        }
-        if !self.inner.page_loaded.swap(true, Ordering::SeqCst) {
-            if let Some(started) = *self.inner.attempt_started.lock().unwrap() {
-                crate::connection_log::record(
-                    "page_loaded",
-                    started.elapsed().as_millis(),
-                    "current_origin",
-                );
+            .and_then(|v| v.clone());
+        if expected.is_some()
+            && crate::webview::http_origin(url).is_some()
+            && url.host_str() != Some("tauri.localhost")
+            && crate::webview::navigation_allowed(url, expected.as_deref())
+        {
+            self.inner.document_finished.store(true, Ordering::SeqCst);
+            // Login redirects are separate documents with their own first frame.
+            if self.inner.page_loaded.swap(false, Ordering::SeqCst) {
+                self.update(|s| {
+                    s.phase = ConnectionPhase::LoadingPage;
+                    s.page_loaded = Some(false);
+                    s.detail = "正在等待远程画面".into();
+                });
+                let _ = self.commands.send(ManagerCommand::Refresh);
             }
         }
+    }
+
+    fn update<F>(&self, mutate: F)
+    where
+        F: FnOnce(&mut ConnectionSnapshotV1),
+    {
+        self.inner.update(mutate);
+    }
+}
+
+impl ManagerInner {
+    fn document_status(&self) -> String {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.remote.eval_with_callback(
+            include_str!("../ui/remote-compat/session-status.js"),
+            move |value| {
+                let _ = tx.send(value);
+            },
+        );
+        rx.recv_timeout(Duration::from_millis(400))
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+
+    fn mark_connected(&self) {
+        self.page_loaded.store(true, Ordering::SeqCst);
+        self.failed_attempts.store(0, Ordering::SeqCst);
         self.update(|snapshot| {
             if snapshot.phase == ConnectionPhase::LoadingPage || snapshot.page_loaded == Some(false)
             {
@@ -197,15 +230,6 @@ impl ConnectionManager {
         });
     }
 
-    fn update<F>(&self, mutate: F)
-    where
-        F: FnOnce(&mut ConnectionSnapshotV1),
-    {
-        self.inner.update(mutate);
-    }
-}
-
-impl ManagerInner {
     /// Apply a mutation to the snapshot, bump the monotonic revision, emit
     /// the Tauri event and push the same payload to the Shell window.
     fn update<F>(&self, mutate: F)
@@ -259,13 +283,16 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
     };
     // None = start discovery immediately; Some(delay) = wait before retrying.
     let mut wait_before_retry: Option<Duration> = None;
+    let mut lan_fallback = false;
+    let mut stream_retried = false;
 
     loop {
         // ---- command gate -------------------------------------------------
         if let Some(delay) = wait_before_retry.take() {
             match receiver.recv_timeout(delay) {
                 Ok(ManagerCommand::Shutdown) => return,
-                Ok(ManagerCommand::Reconnect) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(ManagerCommand::Reconnect | ManagerCommand::Refresh)
+                | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -273,7 +300,7 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
         while let Ok(command) = receiver.try_recv() {
             match command {
                 ManagerCommand::Shutdown => return,
-                ManagerCommand::Reconnect => {}
+                ManagerCommand::Reconnect | ManagerCommand::Refresh => {}
             }
         }
 
@@ -291,7 +318,7 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
         let is_stale = || inner.generation.load(Ordering::SeqCst) != generation;
         inner.reset_target_fields();
         let started = Instant::now();
-        *inner.attempt_started.lock().unwrap() = Some(started);
+        inner.document_finished.store(false, Ordering::SeqCst);
         crate::connection_log::record("attempt_start", 0, "parallel_lan_wan");
         let cache_path = crate::config::portable_root().join("axiver-client-data/last-lan.json");
         let mut discovery_error: Option<(String, String)> = mdns_error
@@ -311,10 +338,11 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
             snapshot.page_loaded = None;
             snapshot.last_checked_at = Some(now_iso8601());
         });
+        let scan_only = std::mem::take(&mut lan_fallback);
         let mut race = DiscoveryRace::start(
             mdns.clone(),
             &current.broadcast_name,
-            &current.wide_url,
+            if scan_only { "" } else { &current.wide_url },
             &cache_path,
             &cancel,
         );
@@ -369,6 +397,11 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
             );
         }
 
+        if scan_only && endpoint.is_none() {
+            // The LAN scan already provided a retry delay. Return to WebView2.
+            continue;
+        }
+
         // ---- no target: backoff and retry -----------------------------------
         let Some(endpoint) = endpoint else {
             inner.failed_attempts.fetch_add(1, Ordering::SeqCst);
@@ -413,7 +446,7 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
                 _ => "正在连接局域网容器".to_string(),
             };
             snapshot.error_code = None;
-            snapshot.transport_reachable = Some(true);
+            snapshot.transport_reachable = endpoint.socket.map(|_| true);
             snapshot.page_loaded = Some(false);
             snapshot.last_checked_at = Some(now_iso8601());
         });
@@ -435,55 +468,123 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
             }
             continue;
         }
-        inner.failed_attempts.store(0, Ordering::SeqCst);
         crate::connection_log::record(
             "navigation_started",
             started.elapsed().as_millis(),
             "remote",
         );
 
-        // ---- monitor loop ----------------------------------------------------
+        let mut loading_since = Instant::now();
+        let mut missed = 0;
+        let mut waiting = false;
         loop {
-            match receiver.recv_timeout(PROBE_INTERVAL) {
-                Ok(ManagerCommand::Shutdown) => return,
+            let ready = inner.page_loaded.load(Ordering::SeqCst);
+            let interval = if ready {
+                PROBE_INTERVAL
+            } else if waiting && stream_retried {
+                Duration::from_secs(2)
+            } else {
+                Duration::from_millis(300)
+            };
+            match receiver.recv_timeout(interval) {
+                Ok(ManagerCommand::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(ManagerCommand::Refresh) => {
+                    loading_since = Instant::now();
+                    waiting = false;
+                    stream_retried = false;
+                    continue;
+                }
                 Ok(ManagerCommand::Reconnect) => {
-                    inner.update(|snapshot| {
-                        snapshot.phase = ConnectionPhase::Reconnecting;
-                        snapshot.detail = "正在重新连接".to_string();
-                    });
+                    stream_retried = false;
                     break;
                 }
-                Err(RecvTimeoutError::Disconnected) => return,
-                Err(RecvTimeoutError::Timeout) => {
-                    let alive = endpoint_is_alive(&endpoint);
-                    let page_loaded = inner.page_loaded.load(Ordering::SeqCst);
-                    inner.update(|snapshot| {
-                        snapshot.transport_reachable = Some(alive);
-                        snapshot.last_checked_at = Some(now_iso8601());
-                        snapshot.page_loaded = Some(page_loaded);
-                        if alive && !page_loaded && snapshot.phase == ConnectionPhase::LoadingPage {
-                            snapshot.detail = "等待远程页面加载".to_string();
-                        }
-                    });
-                    if !alive {
-                        inner.update(|snapshot| {
-                            snapshot.phase = ConnectionPhase::Disconnected;
-                            snapshot.detail = "连接已断开".to_string();
-                            snapshot.error_code = Some(error_code::DISCONNECTED.to_string());
-                            snapshot.page_loaded = Some(false);
-                        });
-                        // Avoid leaving a stale error page on screen.
-                        let _ = inner.remote.navigate(inner.waiting_url.clone());
-                        inner.failed_attempts.fetch_add(1, Ordering::SeqCst);
-                        wait_before_retry = Some(retry_backoff(
-                            inner
-                                .failed_attempts
-                                .load(Ordering::SeqCst)
-                                .saturating_sub(1),
-                        ));
-                        break;
-                    }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if is_stale() {
+                break;
+            }
+            if !inner.page_loaded.load(Ordering::SeqCst) {
+                if ready {
+                    loading_since = Instant::now();
+                    waiting = false;
                 }
+                let status = if inner.document_finished.load(Ordering::SeqCst) {
+                    inner.document_status()
+                } else {
+                    String::new()
+                };
+                if is_stale() {
+                    break;
+                }
+                match status.as_str() {
+                    "hidden" => {
+                        loading_since = Instant::now();
+                        continue;
+                    }
+                    "video" | "canvas" | "interactive" | "login" | "paused" => {
+                        crate::connection_log::record(
+                            "page_loaded",
+                            started.elapsed().as_millis(),
+                            &status,
+                        );
+                        inner.mark_connected();
+                        stream_retried = false;
+                        continue;
+                    }
+                    "waiting" => {
+                        if !waiting {
+                            crate::connection_log::record(
+                                "waiting_for_frame",
+                                started.elapsed().as_millis(),
+                                "stream",
+                            );
+                            waiting = true;
+                            loading_since = Instant::now();
+                            inner.update(|s| s.detail = "正在等待远程画面".into());
+                        }
+                        // One automatic reconnect only. Leave further recovery
+                        // to the server instead of repeatedly resetting a session.
+                        if stream_retried || loading_since.elapsed() < Duration::from_secs(4) {
+                            continue;
+                        }
+                        stream_retried = true;
+                    }
+                    "unavailable" => {}
+                    _ if loading_since.elapsed() < Duration::from_secs(12) => continue,
+                    _ => {}
+                }
+                let reason = match status.as_str() {
+                    "waiting" => "stream_wait",
+                    "unavailable" => "browser_error",
+                    _ => "navigation_timeout",
+                };
+                crate::connection_log::record("retry", started.elapsed().as_millis(), reason);
+                let failures = inner.failed_attempts.fetch_add(1, Ordering::SeqCst);
+                lan_fallback = endpoint.kind == TargetKind::Wan && failures == 0 && !waiting;
+                inner.update(|s| {
+                    s.phase = ConnectionPhase::Reconnecting;
+                    s.detail = "页面未就绪，正在重新连接".into();
+                    s.error_code = Some(error_code::PAGE_LOAD_FAILED.into());
+                });
+                if failures > 0 {
+                    wait_before_retry = Some(retry_backoff(failures - 1));
+                }
+                break;
+            }
+            let Some(alive) = endpoint_is_alive(&endpoint) else {
+                continue;
+            };
+            if is_stale() {
+                break;
+            }
+            missed = if alive { 0 } else { missed + 1 };
+            inner.update(|s| {
+                s.transport_reachable = Some(alive);
+                s.last_checked_at = Some(now_iso8601());
+            });
+            if missed >= 2 {
+                let _ = inner.remote.navigate(inner.waiting_url.clone());
+                break;
             }
         }
     }
