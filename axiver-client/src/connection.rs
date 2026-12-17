@@ -284,7 +284,6 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
     // None = start discovery immediately; Some(delay) = wait before retrying.
     let mut wait_before_retry: Option<Duration> = None;
     let mut lan_fallback = false;
-    let mut stream_retried = false;
 
     loop {
         // ---- command gate -------------------------------------------------
@@ -481,7 +480,7 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
             let ready = inner.page_loaded.load(Ordering::SeqCst);
             let interval = if ready {
                 PROBE_INTERVAL
-            } else if waiting && stream_retried {
+            } else if waiting && loading_since.elapsed() >= Duration::from_secs(10) {
                 Duration::from_secs(2)
             } else {
                 Duration::from_millis(300)
@@ -491,11 +490,9 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
                 Ok(ManagerCommand::Refresh) => {
                     loading_since = Instant::now();
                     waiting = false;
-                    stream_retried = false;
                     continue;
                 }
                 Ok(ManagerCommand::Reconnect) => {
-                    stream_retried = false;
                     break;
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -528,7 +525,6 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
                             &status,
                         );
                         inner.mark_connected();
-                        stream_retried = false;
                         continue;
                     }
                     "waiting" => {
@@ -542,19 +538,15 @@ fn connection_worker(inner: Arc<ManagerInner>, receiver: Receiver<ManagerCommand
                             loading_since = Instant::now();
                             inner.update(|s| s.detail = "正在等待远程画面".into());
                         }
-                        // One automatic reconnect only. Leave further recovery
-                        // to the server instead of repeatedly resetting a session.
-                        if stream_retried || loading_since.elapsed() < Duration::from_secs(4) {
-                            continue;
-                        }
-                        stream_retried = true;
+                        // A live document may still be negotiating the codec.
+                        // Never tear down its transport just because a frame is late.
+                        continue;
                     }
                     "unavailable" => {}
                     _ if loading_since.elapsed() < Duration::from_secs(12) => continue,
                     _ => {}
                 }
                 let reason = match status.as_str() {
-                    "waiting" => "stream_wait",
                     "unavailable" => "browser_error",
                     _ => "navigation_timeout",
                 };

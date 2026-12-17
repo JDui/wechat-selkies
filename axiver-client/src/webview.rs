@@ -89,6 +89,7 @@ pub fn build_remote(
 
     let builder = WebviewBuilder::new(REMOTE_LABEL, WebviewUrl::App("waiting.html".into()))
         .data_directory(data_directory)
+        .initialization_script(include_str!("../ui/remote-compat/pin-landing.js"))
         .initialization_script_for_all_frames(include_str!("../ui/remote-compat/first-frame.js"))
         .initialization_script(ime_guard_script)
         .enable_clipboard_access()
