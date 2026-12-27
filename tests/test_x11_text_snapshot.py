@@ -9,8 +9,8 @@ from unittest.mock import Mock
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "root/lsiopy/lib/python3.12/site-packages/selkies/x11_text_paste.py"
-OWNER = next(node for node in ast.parse(SOURCE.read_text(encoding="utf-8")).body
-             if isinstance(node, ast.ClassDef) and node.name == "SelectionOwner")
+CLASSES = [node for node in ast.parse(SOURCE.read_text(encoding="utf-8")).body
+           if isinstance(node, ast.ClassDef)]
 
 
 class ClipboardSnapshotTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class ClipboardSnapshotTests(unittest.TestCase):
                      "X": x, "MAX_BYTES": 32 * 1024 * 1024,
                      "log": logging.getLogger("snapshot-test"), "os": os,
                      "subprocess": SimpleNamespace(run=run, DEVNULL=-3)}
-        exec(compile(ast.Module(body=[OWNER], type_ignores=[]), str(SOURCE), "exec"), namespace)
+        exec(compile(ast.Module(body=CLASSES, type_ignores=[]), str(SOURCE), "exec"), namespace)
         owner = namespace["SelectionOwner"].__new__(namespace["SelectionOwner"])
         owner.window = SimpleNamespace(id=100)
         owner.targets, owner.clipboard, owner.read_property, owner.incr = 10, 11, 12, 13
@@ -50,6 +50,29 @@ class ClipboardSnapshotTests(unittest.TestCase):
 
         owner._read = read
         return reads
+
+    def test_lost_targets_reply_retries_once_within_same_budget(self):
+        owner, _, _, _ = self.fixture()
+        owner.d.get_atom_name = {22: "UTF8_STRING"}.__getitem__
+        owner._read = Mock(side_effect=[TimeoutError(), (4, 32, [22]), (22, 8, b"saved")])
+        self.assertEqual(owner._snapshot(), {22: (22, 8, b"saved")})
+        self.assertEqual([call.args for call in owner._read.call_args_list],
+                         [(owner.targets, 1), (owner.targets, 5), (22, 5)])
+
+    def test_unresponsive_or_replaced_owner_never_triggers_paste(self):
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced):
+                owner, _, ns, run = self.fixture()
+                owner._read = Mock(side_effect=TimeoutError())
+                if replaced:
+                    owner.owner.side_effect = [200, 201]
+                with self.assertRaises(RuntimeError if replaced else ns["ClipboardTargetsTimeout"]) as caught:
+                    owner._commit("中文")
+                self.assertEqual(owner._read.call_count, 1 if replaced else 2)
+                if not replaced:
+                    self.assertEqual(caught.exception.clipboard_status, "text_commit_clipboard_unavailable")
+                owner._publish.assert_not_called()
+                run.assert_not_called()
 
     def test_refused_auxiliary_preserves_text_image_and_html(self):
         owner, _, _, _ = self.fixture()

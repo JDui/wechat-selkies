@@ -84,6 +84,22 @@ class ClipboardCompatibility(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await obj._sync_clipboard_if_changed())
         self.assertEqual(obj.on_clipboard_read.await_count, 2)
 
+    async def test_managed_image_skips_only_echo_and_releases_on_new_copy(self):
+        obj = reader(AsyncMock())
+        obj.enable_binary_clipboard = "true"
+        obj.last_clipboard_data_bytes, obj.last_clipboard_mime = b"image", "image/png"
+        obj._x11_image_owner = SimpleNamespace(owns_image=AsyncMock(side_effect=[True, False]))
+        obj._read_clipboard_unlocked = AsyncMock(side_effect=[
+            (b"image", "image/png"), ("new copy", "text/plain")])
+        obj.on_clipboard_read = AsyncMock()
+        self.assertFalse(await obj._sync_clipboard_if_changed())
+        obj._read_clipboard_unlocked.assert_not_awaited()
+        self.assertTrue(await obj._sync_clipboard_if_changed(force=True))
+        obj.on_clipboard_read.assert_awaited_once_with(b"image", "image/png")
+        self.assertTrue(await obj._sync_clipboard_if_changed())
+        obj.on_clipboard_read.assert_awaited_with("new copy", "text/plain")
+        self.assertIsNone(obj._x11_image_owner)
+
     async def test_file_image_is_local_and_confined_to_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "copied.png"

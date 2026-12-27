@@ -1072,10 +1072,13 @@
             recordNetworkStatsBandwidth(payload);
           } catch (_statsErr) {}
         }
-        if (event.data === "text_commit_failed") {
+        if (event.data === "text_commit_failed" || event.data === "text_commit_clipboard_unavailable") {
+          var clipboardBlocked = event.data === "text_commit_clipboard_unavailable";
           setActivityTask("ime-delivery-failed", {
-            title: "文字提交未完成",
-            detail: "远端应用未确认读取文字。请检查输入框中的内容，再补输缺少的部分。",
+            title: clipboardBlocked ? "远端剪贴板无响应" : "文字提交未完成",
+            detail: clipboardBlocked
+              ? "本次文字未粘贴。可在远端复制一小段文字后重试。"
+              : "远端应用未确认读取文字。请检查输入框中的内容，再补输缺少的部分。",
             kind: "warning", priority: 90, expiresAt: Date.now() + 12000
           });
         }

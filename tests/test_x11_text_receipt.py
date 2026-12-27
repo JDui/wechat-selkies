@@ -67,6 +67,21 @@ class TextReceiptTests(unittest.TestCase):
         delete()
         self.assertTrue(owner.consumed)
 
+    def test_abandoned_image_read_does_not_block_or_corrupt_reused_property(self):
+        owner, requestor, writes, delete = self.fixture()
+        owner.pasting = False
+        owner.data = {50: (50, 8, b"large image")}
+        self.assertTrue(owner._serve(requestor, 50, 20))
+        self.assertEqual(writes[-1][1], owner.incr)
+        self.assertTrue(owner._serve(requestor, 50, 21))
+        delete(prop=21)
+        self.assertEqual(writes[-1][-1], b"larg")
+        self.assertTrue(owner._serve(requestor, owner.targets, 20))
+        listing = writes[-1]
+        delete(prop=20)
+        self.assertEqual(writes[-1], listing)
+        self.assertEqual(set(owner.transfers), {(requestor.id, 21)})
+
     def test_late_text_request_cannot_read_restored_image_or_next_commit(self):
         owner, requestor, writes, _ = self.fixture()
         windows, published = [], []
@@ -84,19 +99,25 @@ class TextReceiptTests(unittest.TestCase):
         owner.d.get_input_focus = lambda: SimpleNamespace(focus=requestor)
         owner.d.sync = lambda: None
         owner.owner = lambda: published[-1] if published else 0
-        atoms = {"UTF8_STRING": 10, "text/plain;charset=utf-8": 12, "text/plain": 13, "TEXT": 14}
+        atoms = {"UTF8_STRING": 10, "text/plain;charset=utf-8": 12, "text/plain": 13, "TEXT": 14,
+                 "image/png": 50, "image/jpeg": 51}
         owner.atom = atoms.__getitem__
-        picture = {50: (50, 8, b"png")}
-        owner._snapshot = lambda: picture
+        owner._publish_image(b"png", "image/png")
+        self.assertTrue(owner._owns_image(b"png", "image/png"))
+        self.assertFalse(owner._owns_image(b"png", "image/jpeg"))
+        owner._read = mock.Mock(side_effect=AssertionError("must not re-read our own image"))
         owner._ping_window = lambda focus: None
         owner._finish_paste = lambda window, deadline: None
         owner.display_name = ":test"
         with mock.patch.dict(namespace, {"os": os, "subprocess": SimpleNamespace(run=mock.Mock(), DEVNULL=-3)}):
             owner._commit("甲")
-            first_text, first_restore = published
+            _, first_text, first_restore = published
             owner._commit("乙")
-        second_text, second_restore = published[2:]
-        self.assertEqual(len(set(published)), 4, "text and images must not share an owner generation")
+        second_text, second_restore = published[3:]
+        self.assertEqual(len(set(published)), 5, "text and images must not share an owner generation")
+        self.assertTrue(owner._owns_image(bytes(bytearray(b"png")), "image/png"))
+        owner.owner = lambda: 999
+        self.assertFalse(owner._owns_image(b"png", "image/png"))
         for generation, expected in ((first_text, "甲"), (second_text, "乙")):
             self.assertTrue(owner._serve(requestor, 10, 20, generation))
             self.assertEqual(writes[-1][-1], expected.encode())
