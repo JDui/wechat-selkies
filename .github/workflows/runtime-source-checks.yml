@@ -53,6 +53,8 @@ jobs:
         run: |
           python -m compileall -q \
             scripts/install_harmony_fonts.py \
+            root/scripts/aggregate_*.py \
+            root/scripts/notification_bridge.py \
             root/scripts/container_download.py \
             root/scripts/session_auth_bridge.py \
             root/lsiopy/lib/python3.12/site-packages/selkies/selkies.py \
@@ -68,6 +70,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_container_download.py'
           python -m unittest discover -s tests -p 'test_rust_control_routes.py'
           python -m unittest discover -s tests -p 'test_upload_auth.py'
+          python -m unittest discover -s tests -p 'test_upload_worker.py'
+          python -m unittest discover -s tests -p 'test_uploader_bridge.py'
+          python -m unittest discover -s tests -p 'test_aggregate_*.py'
           python -m unittest discover -s tests -p 'test_desktop_fonts.py'
           python -m unittest discover -s tests -p 'test_harmony_fonts.py'
       - name: Validate browser typography integration
@@ -75,6 +80,8 @@ jobs:
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-runtime-overrides.js
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-dock-download.js
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-uploader-bridge.js
+          node --check root/usr/share/selkies/selkies-dashboard/src/selkies-aggregate.js
+          node --test tests/test_upload_notification_lifecycle.js tests/test_upload_worker_lifecycle.js
           node --check root/usr/share/selkies/selkies-dashboard/src/selkies-canvas-rendering.js
           node --check root/usr/share/selkies/selkies-dashboard/assets/index-CzFxBFXa.js
           node tests/test_canvas_rendering.js

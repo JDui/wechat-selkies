@@ -1,0 +1,565 @@
+{
+  "image": "wechat-selkies:2.11-backfill",
+  "synthetic": true,
+  "fileName": "synthetic-upload-12_6MiB.bin",
+  "sourceBytes": 13212058,
+  "responses": [
+    {
+      "method": "GET",
+      "path": "/uploader/upload-worker.js",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/upload-api/v1/token",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/upload-api/v1/sessions",
+      "status": 201
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/1",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/0",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/2",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/3",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/4",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/5",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/6",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/7",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/8",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/9",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/10",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/11",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/12",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/13",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/14",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/15",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/16",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/17",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/18",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/19",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/20",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/22",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/21",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/23",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/25",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/upload-api/v1/sessions/{session}/chunks/24",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/upload-api/v1/sessions/{session}/complete",
+      "status": 200
+    }
+  ],
+  "errors": [],
+  "steps": [
+    "Opened by Files > Upload Files on the main dashboard"
+  ],
+  "millisToWorkerCompletion": 1255,
+  "activity": {
+    "events": [
+      {
+        "t": 2171.199999988079,
+        "status": "queued",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 0,
+        "message": ""
+      },
+      {
+        "t": 2171.2999999523163,
+        "status": "start",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 0,
+        "message": ""
+      },
+      {
+        "t": 2187.5,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 0,
+        "message": ""
+      },
+      {
+        "t": 2327.2999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 524288,
+        "message": ""
+      },
+      {
+        "t": 2345.099999964237,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 1048576,
+        "message": ""
+      },
+      {
+        "t": 2360.2999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 1572864,
+        "message": ""
+      },
+      {
+        "t": 2445.2999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 2097152,
+        "message": ""
+      },
+      {
+        "t": 2461.099999964237,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 2621440,
+        "message": ""
+      },
+      {
+        "t": 2475.5,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 3145728,
+        "message": ""
+      },
+      {
+        "t": 2554.199999988079,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 3670016,
+        "message": ""
+      },
+      {
+        "t": 2582.899999976158,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 4194304,
+        "message": ""
+      },
+      {
+        "t": 2602.099999964237,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 4718592,
+        "message": ""
+      },
+      {
+        "t": 2658.399999976158,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 5242880,
+        "message": ""
+      },
+      {
+        "t": 2714.2999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 5767168,
+        "message": ""
+      },
+      {
+        "t": 2736.5,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 6291456,
+        "message": ""
+      },
+      {
+        "t": 2777.399999976158,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 6815744,
+        "message": ""
+      },
+      {
+        "t": 2825.5,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 7340032,
+        "message": ""
+      },
+      {
+        "t": 2855.199999988079,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 7864320,
+        "message": ""
+      },
+      {
+        "t": 2906.599999964237,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 8388608,
+        "message": ""
+      },
+      {
+        "t": 2936.7999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 8912896,
+        "message": ""
+      },
+      {
+        "t": 2974.399999976158,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 9437184,
+        "message": ""
+      },
+      {
+        "t": 3134.199999988079,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 11010048,
+        "message": ""
+      },
+      {
+        "t": 3134.899999976158,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 11010048,
+        "message": ""
+      },
+      {
+        "t": 3135.199999988079,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 11010048,
+        "message": ""
+      },
+      {
+        "t": 3272.7999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 11534336,
+        "message": ""
+      },
+      {
+        "t": 3286.899999976158,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 12058624,
+        "message": ""
+      },
+      {
+        "t": 3303.199999988079,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 12582912,
+        "message": ""
+      },
+      {
+        "t": 3353.7999999523163,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 12687770,
+        "message": ""
+      },
+      {
+        "t": 3369.099999964237,
+        "status": "progress",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 13212058,
+        "message": ""
+      },
+      {
+        "t": 3369.399999976158,
+        "status": "finalizing",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 13212058,
+        "message": ""
+      },
+      {
+        "t": 3405.199999988079,
+        "status": "done",
+        "transport": "http-sidecar",
+        "fileSize": 13212058,
+        "receivedBytes": 13212058,
+        "message": ""
+      }
+    ],
+    "banners": [
+      {
+        "t": 1153.5,
+        "open": true,
+        "title": "等待视频流",
+        "detail": "控制通道已就绪，正在等待远端会话返回第一帧画面。"
+      },
+      {
+        "t": 1440.0999999642372,
+        "open": true,
+        "title": "未读取到远端剪贴板",
+        "detail": "远端当前没有可读取的剪贴板内容，未覆盖本机剪贴板。"
+      },
+      {
+        "t": 2484.199999988079,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 23%"
+      },
+      {
+        "t": 2599.7999999523163,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 31%"
+      },
+      {
+        "t": 2608,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 35%"
+      },
+      {
+        "t": 2665.199999988079,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 39%"
+      },
+      {
+        "t": 2715.399999976158,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 43%"
+      },
+      {
+        "t": 2740.699999988079,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 47%"
+      },
+      {
+        "t": 2782,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 51%"
+      },
+      {
+        "t": 2832.099999964237,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 55%"
+      },
+      {
+        "t": 2856.7999999523163,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 59%"
+      },
+      {
+        "t": 2907.099999964237,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 63%"
+      },
+      {
+        "t": 2940.199999988079,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 67%"
+      },
+      {
+        "t": 2981.699999988079,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 71%"
+      },
+      {
+        "t": 3141,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 83%"
+      },
+      {
+        "t": 3273.199999988079,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 87%"
+      },
+      {
+        "t": 3290.099999964237,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 91%"
+      },
+      {
+        "t": 3306.599999964237,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 95%"
+      },
+      {
+        "t": 3356.599999964237,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 96%"
+      },
+      {
+        "t": 3373.2999999523163,
+        "open": true,
+        "title": "正在上传文件",
+        "detail": "synthetic-upload-12_6MiB.bin (12.6 MB) · 等待远端确认"
+      },
+      {
+        "t": 3412.199999988079,
+        "open": true,
+        "title": "未读取到远端剪贴板",
+        "detail": "远端当前没有可读取的剪贴板内容，未覆盖本机剪贴板。"
+      },
+      {
+        "t": 4648.199999988079,
+        "open": true,
+        "title": "上传完成",
+        "detail": "synthetic-upload-12_6MiB.bin 上传完成。"
+      },
+      {
+        "t": 6647.699999988079,
+        "open": false,
+        "title": "上传完成",
+        "detail": "synthetic-upload-12_6MiB.bin 上传完成。"
+      }
+    ]
+  },
+  "millisCompletionBannerVisible": 2000,
+  "destination": {
+    "path": "/config/uploads/synthetic-upload-12_6MiB.bin",
+    "bytes": 13212058,
+    "sameBytes": true
+  },
+  "finalQueue": {
+    "status": "已完成",
+    "displayedSize": "12.6 MB / 12.6 MB"
+  }
+}

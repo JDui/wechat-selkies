@@ -15,6 +15,42 @@ if [ -z "$qq_flags_raw" ]; then
 fi
 read -r -a qq_flags <<<"$qq_flags_raw"
 
+source /scripts/desktop-accessibility.sh
+if desktop_accessibility_enabled; then
+    desktop_session_bus
+    case " ${qq_flags[*]} " in
+        *" --disable-renderer-accessibility "*|*" --disable-renderer-accessibility="*) ;;
+        *)
+            # Electron's native ATK bridge and Chromium's renderer tree are
+            # separate switches. Keep any explicit renderer mode supplied by
+            # the user, including --force-renderer-accessibility=complete.
+            unset NO_AT_BRIDGE
+            export ACCESSIBILITY_ENABLED="${ACCESSIBILITY_ENABLED:-1}"
+            case " ${qq_flags[*]} " in
+                *" --force-renderer-accessibility "*|*" --force-renderer-accessibility="*) ;;
+                *) qq_flags+=(--force-renderer-accessibility) ;;
+            esac
+            # A custom QQ_EXTRA_FLAGS replaces the image defaults. Preserve
+            # the background renderer for the covered client's virtual list
+            # unless the deployment supplied its own switches or disabled
+            # background collection. Do not disable global timer throttling.
+            backfill="${SELKIES_AGGREGATE_BACKFILL:-true}"
+            case "${backfill,,}" in
+                false|0|no|off) ;;
+                *)
+                    for feature in renderer-backgrounding backgrounding-occluded-windows; do
+                        case " ${qq_flags[*]} " in
+                            *" --enable-$feature "*|*" --enable-$feature="*) ;;
+                            *" --disable-$feature "*|*" --disable-$feature="*) ;;
+                            *) qq_flags+=("--disable-$feature") ;;
+                        esac
+                    done
+                    ;;
+            esac
+            ;;
+    esac
+fi
+
 nice_level="${QQ_NICE_LEVEL:-0}"
 
 if [[ "$nice_level" =~ ^-?[0-9]+$ ]]; then

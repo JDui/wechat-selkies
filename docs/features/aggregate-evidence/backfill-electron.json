@@ -1,0 +1,114 @@
+{
+  "quantile_method": "nearest-rank",
+  "measure": "AggregateSession.status() call wall time in the fixture, integer milliseconds",
+  "modes": [
+    {
+      "mode": "explicit",
+      "passed": true,
+      "status_ms": {
+        "sample_count": 19,
+        "p50": 20,
+        "p95": 135,
+        "max": 135
+      },
+      "background_elapsed_ms": 10959,
+      "start_coverage": {
+        "kind": "partial",
+        "reason": "missing",
+        "read": 12,
+        "total": 150,
+        "backfill": "running"
+      },
+      "final_coverage": {
+        "kind": "unknown",
+        "reason": "observed_pages",
+        "read": 150,
+        "total": 150,
+        "backfill": "supplemented",
+        "found": 150
+      },
+      "covered": [
+        "qq"
+      ],
+      "window": {
+        "wm_state": "Normal",
+        "net_hidden": false,
+        "map_state": "IsViewable"
+      },
+      "pointer": [
+        1090,
+        690
+      ],
+      "focus_events": 0,
+      "wechat_selected": 1,
+      "qq_selected_before": 3,
+      "scroll_transitions": 26,
+      "last_scroll": 0,
+      "max_scroll": 5520.0,
+      "unrelated_scroll": 120,
+      "typed_complete": true,
+      "qq_draft": "synthetic-draft",
+      "click_ok": true,
+      "click_selected": 140,
+      "clicks": [
+        140
+      ],
+      "click_ms": 4895,
+      "leave": true
+    },
+    {
+      "mode": "implicit",
+      "passed": true,
+      "status_ms": {
+        "sample_count": 21,
+        "p50": 22,
+        "p95": 136,
+        "max": 137
+      },
+      "background_elapsed_ms": 12161,
+      "start_coverage": {
+        "kind": "unknown",
+        "reason": "viewport",
+        "read": 12,
+        "total": null,
+        "backfill": "running"
+      },
+      "final_coverage": {
+        "kind": "unknown",
+        "reason": "observed_pages",
+        "read": 150,
+        "total": null,
+        "backfill": "supplemented",
+        "found": 150
+      },
+      "covered": [
+        "qq"
+      ],
+      "window": {
+        "wm_state": "Normal",
+        "net_hidden": false,
+        "map_state": "IsViewable"
+      },
+      "pointer": [
+        1090,
+        690
+      ],
+      "focus_events": 0,
+      "wechat_selected": 1,
+      "qq_selected_before": 3,
+      "scroll_transitions": 26,
+      "last_scroll": 0,
+      "max_scroll": 5520.0,
+      "unrelated_scroll": 120,
+      "typed_complete": true,
+      "qq_draft": "synthetic-draft",
+      "click_ok": true,
+      "click_selected": 140,
+      "clicks": [
+        140
+      ],
+      "click_ms": 4891,
+      "leave": true
+    }
+  ]
+}

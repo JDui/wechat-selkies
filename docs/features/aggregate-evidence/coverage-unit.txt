@@ -1,0 +1,42 @@
+Python aggregate regressions
+Exit 0
+test_computed_chromium_viewport_total_and_recycled_paths (test_aggregate_coverage.AggregateCoverageTests.test_computed_chromium_viewport_total_and_recycled_paths) ... ok
+test_conflicting_totals_and_invalid_positions_never_report_complete (test_aggregate_coverage.AggregateCoverageTests.test_conflicting_totals_and_invalid_positions_never_report_complete) ... ok
+test_coverage_requires_explicit_total_and_all_positions (test_aggregate_coverage.AggregateCoverageTests.test_coverage_requires_explicit_total_and_all_positions) ... ok
+test_indexed_children_fill_a_short_or_absent_bulk_reply (test_aggregate_coverage.AggregateCoverageTests.test_indexed_children_fill_a_short_or_absent_bulk_reply) ... ok
+test_name_change_during_read_discards_the_viewport_until_stable (test_aggregate_coverage.AggregateCoverageTests.test_name_change_during_read_discards_the_viewport_until_stable) ... ok
+test_single_column_table_reads_cells_without_screen_coordinates (test_aggregate_coverage.AggregateCoverageTests.test_single_column_table_reads_cells_without_screen_coordinates) ... ok
+test_closing_native_client_rejoins_aggregate_layout (test_aggregate_coverage.AggregateNativeModeTests.test_closing_native_client_rejoins_aggregate_layout) ... ok
+test_native_mode_rejects_absent_clients_and_blocking_popups (test_aggregate_coverage.AggregateNativeModeTests.test_native_mode_rejects_absent_clients_and_blocking_popups) ... ok
+test_native_view_survives_refresh_then_resumes_the_collapsed_sidebar (test_aggregate_coverage.AggregateNativeModeTests.test_native_view_survives_refresh_then_resumes_the_collapsed_sidebar) ... ok
+test_same_name_replacement_with_changed_preview_and_time_cannot_open (test_aggregate_coverage.AggregateNativeModeTests.test_same_name_replacement_with_changed_preview_and_time_cannot_open) ... ok
+test_preview_change_breaks_a_same_minute_tie_without_changing_id (test_aggregate_index.AggregateIndexTests.test_preview_change_breaks_a_same_minute_tie_without_changing_id) ... ok
+test_rotating_batches_collect_all_paths_and_drop_a_deleted_tail (test_aggregate_index.AggregateIndexTests.test_rotating_batches_collect_all_paths_and_drop_a_deleted_tail) ... ok
+test_automatically_merges_same_name_chats_by_displayed_time (test_aggregate_session.AggregateSessionTests.test_automatically_merges_same_name_chats_by_displayed_time) ... ok
+test_closed_client_and_rebuilt_rows_invalidate_old_id (test_aggregate_session.AggregateSessionTests.test_closed_client_and_rebuilt_rows_invalidate_old_id) ... ok
+test_failed_restore_keeps_exit_action_available (test_aggregate_session.AggregateSessionTests.test_failed_restore_keeps_exit_action_available) ... ok
+test_open_does_not_select_a_replacement_at_the_same_position (test_aggregate_session.AggregateSessionTests.test_open_does_not_select_a_replacement_at_the_same_position) ... ok
+test_open_rejects_indistinguishable_same_app_chats (test_aggregate_session.AggregateSessionTests.test_open_rejects_indistinguishable_same_app_chats) ... ok
+test_resize_does_not_steal_popup_focus (test_aggregate_session.AggregateSessionTests.test_resize_does_not_steal_popup_focus) ... ok
+test_sidebar_starts_expanded_and_can_collapse_without_focusing (test_aggregate_session.AggregateSessionTests.test_sidebar_starts_expanded_and_can_collapse_without_focusing) ... ok
+test_toggle_preserves_desktop_and_never_accepts_split (test_aggregate_session.AggregateSessionTests.test_toggle_preserves_desktop_and_never_accepts_split) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.089s
+
+OK
+
+Node runtime polling bounds
+Exit 0
+runtime polling bounds regression checks passed
+
+Node toolbox layout
+Exit 0
+PASS toolbox layout: grouping, bindings, polling, saved expansion, local keyboard/focus and legacy cleanup
+
+Git whitespace check
+Exit 0
+warning: in the working copy of 'root/defaults/menu.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'root/scripts/split_fab.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'root/scripts/window_tiler.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_runtime_polling_bounds.js', LF will be replaced by CRLF the next time Git touches it

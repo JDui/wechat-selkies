@@ -1,0 +1,54 @@
+{
+  "release": "2.12",
+  "checks": [
+    {
+      "check": "aggregate Python",
+      "exit": 0,
+      "tests": 46
+    },
+    {
+      "check": "upload worker Python",
+      "exit": 0,
+      "tests": 8
+    },
+    {
+      "check": "uploader bridge Python",
+      "exit": 0,
+      "tests": 7
+    },
+    {
+      "check": "upload lifecycle JS",
+      "exit": 0,
+      "tests": 9
+    },
+    {
+      "check": "runtime polling JS",
+      "exit": 0,
+      "detail": "runtime polling bounds regression checks passed"
+    },
+    {
+      "check": "toolbox layout JS",
+      "exit": 0,
+      "detail": "PASS toolbox layout: grouping, bindings, polling, saved expansion, local keyboard/focus and legacy cleanup"
+    },
+    {
+      "check": "JavaScript syntax",
+      "exit": 0,
+      "detail": "Checked 6 JS sources, 0 failures"
+    },
+    {
+      "check": "Python syntax",
+      "exit": 0,
+      "detail": "Compiled 12 Python sources and 1 modified test file in memory"
+    },
+    {
+      "check": "Shell syntax",
+      "exit": 0,
+      "detail": "Checked 8 shell scripts, 0 failures"
+    },
+    {
+      "check": "whitespace",
+      "exit": 0
+    }
+  ]
+}

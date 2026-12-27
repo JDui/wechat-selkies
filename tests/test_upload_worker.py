@@ -19,15 +19,14 @@ class UploadWorkerRecoveryTests(unittest.TestCase):
     def test_default_chunk_size_is_512_kib_in_all_upload_layers(self):
         worker_source = WORKER.read_text(encoding="utf-8")
         sidecar_source = (ROOT / "upload-sidecar" / "src" / "lib.rs").read_text(encoding="utf-8")
-        auth_source = (ROOT / "root" / "scripts" / "session_auth_bridge.py").read_text(encoding="utf-8")
         docker_source = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         readme_source = (ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertIn('"524288"', sidecar_source)
-        self.assertIn('"524288"', auth_source)
+        self.assertIn('"chunk_size": state.config.chunk_size', sidecar_source)
         self.assertIn('SELKIES_UPLOAD_CHUNK_SIZE="524288"', docker_source)
         self.assertIn("`SELKIES_UPLOAD_CHUNK_SIZE` | `524288`", readme_source)
-        self.assertNotIn("8388608", sidecar_source + auth_source + docker_source)
+        self.assertNotIn("8388608", sidecar_source + docker_source)
         self.assertIn("CHUNK_REQUEST_TIMEOUT_MS = 45000", worker_source)
 
     def test_chunk_timeout_is_cleaned_and_distinguishes_abort_types(self):

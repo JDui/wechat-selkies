@@ -1,0 +1,92 @@
+{
+  "checks": [
+    "keyboard focus follows desktop 216/88/216 rail",
+    "desktop minimum-width fallback uses local drawer with focus handoff and no server mutation",
+    "narrow rail styles keep all nine return-button points clickable; Escape and expand place focus on visible controls"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "sidebar",
+      "expanded": false
+    },
+    {
+      "action": "sidebar",
+      "expanded": true
+    },
+    {
+      "action": "leave"
+    }
+  ],
+  "issues": [],
+  "keyboardFocus": [
+    [
+      "desktop fold",
+      "expand"
+    ],
+    [
+      "desktop expand",
+      "fold"
+    ],
+    [
+      "mobile Escape",
+      "expand"
+    ],
+    [
+      "mobile expand",
+      "fold"
+    ]
+  ],
+  "hitTargets": {
+    "leave": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "emailNavigations": [],
+  "remoteInputs": [],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/api/preferences",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/icon.png",
+    "/api/dock-download/geometry",
+    "/api/notifications/aggregate"
+  ]
+}

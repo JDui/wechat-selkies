@@ -1,0 +1,141 @@
+{
+  "checks": [
+    "desktop rail 216/88/216, sample chat shown, ArrowDown, Enter and Space work",
+    "native mail link, mouse and Enter each open exactly one isolated HTTPS tab with no opener, active app and canvas unchanged",
+    "ordinary link stays in history; QQ handoff confirms exact fixture URL, renders origin-only, and keeps ticket out of page DOM and storage",
+    "mobile drawer default, Enter opens, Escape closes, mouse reopens, no server mutation",
+    "mock focus refusal leaves original app selected and retry converges to QQ",
+    "narrow fold and expand, return to desktop, unchanged auto split toggle, manual split menu"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "sidebar",
+      "expanded": false
+    },
+    {
+      "action": "sidebar",
+      "expanded": true
+    },
+    {
+      "action": "focus",
+      "app": "qq"
+    },
+    {
+      "action": "focus",
+      "app": "qq"
+    },
+    {
+      "action": "open",
+      "id": "mock-qq-chat"
+    },
+    {
+      "action": "leave"
+    }
+  ],
+  "issues": [],
+  "keyboardFocus": [
+    [
+      "desktop fold",
+      "BODY"
+    ],
+    [
+      "desktop expand",
+      "BODY"
+    ],
+    [
+      "mobile Escape",
+      "mail"
+    ]
+  ],
+  "hitTargets": {
+    "wechat": [
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok"
+    ],
+    "qq": [
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok"
+    ],
+    "mail": [
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok"
+    ],
+    "leave": [
+      "ok",
+      "selkies-bottom-action-dock",
+      "aggregate-toggle",
+      "ok",
+      "selkies-bottom-action-dock",
+      "aggregate-toggle",
+      "ok",
+      "selkies-bottom-action-dock",
+      "selkies-bottom-action-dock"
+    ]
+  },
+  "emailNavigations": [
+    "https://mail.qq.com/",
+    "https://mail.qq.com/",
+    "https://mail.qq.com/cgi-bin/login?ticket=FAKE_UNIQUE_123"
+  ],
+  "remoteInputs": [],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/api/preferences",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/icon.png",
+    "/api/dock-download/geometry",
+    "/api/notifications/aggregate",
+    "/api/notifications/event"
+  ]
+}

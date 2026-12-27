@@ -1,0 +1,181 @@
+{
+  "image": "wechat-selkies:2.12",
+  "synthetic": true,
+  "coverage": {
+    "kind": "unknown",
+    "reason": "observed_pages",
+    "read": 150,
+    "total": 150,
+    "backfill": "supplemented",
+    "found": 150
+  },
+  "navigationCoverage": {
+    "railRight": 300,
+    "nativeNavEdges": [
+      30,
+      300,
+      300
+    ],
+    "nativeScrollbarWidth": 15,
+    "contentBounds": {
+      "x": 30,
+      "y": 28,
+      "width": 1410,
+      "height": 872
+    }
+  },
+  "desktopGeometryRestored": true,
+  "clicks": [
+    {
+      "target": 140,
+      "supplemental": true,
+      "beforeViewport": [
+        "QC-001",
+        "QC-012",
+        0
+      ],
+      "targetViewport": [
+        "QC-134",
+        "QC-145",
+        5320
+      ],
+      "nativeMs": 239,
+      "apiMs": 289,
+      "highlightMs": 295,
+      "trustedBrowserClick": true,
+      "nativeSelected": 140,
+      "trustedNativeClick": true
+    },
+    {
+      "target": 145,
+      "supplemental": false,
+      "beforeViewport": [
+        "QC-134",
+        "QC-145",
+        5320
+      ],
+      "targetViewport": [
+        "QC-134",
+        "QC-145",
+        5320
+      ],
+      "nativeMs": 51,
+      "apiMs": 75,
+      "highlightMs": 81,
+      "trustedBrowserClick": true,
+      "nativeSelected": 145,
+      "trustedNativeClick": true
+    },
+    {
+      "target": 7,
+      "supplemental": true,
+      "beforeViewport": [
+        "QC-134",
+        "QC-145",
+        5320
+      ],
+      "targetViewport": [
+        "QC-001",
+        "QC-012",
+        0
+      ],
+      "nativeMs": 217,
+      "apiMs": 269,
+      "highlightMs": 276,
+      "trustedBrowserClick": true,
+      "nativeSelected": 7,
+      "trustedNativeClick": true
+    },
+    {
+      "target": 150,
+      "supplemental": true,
+      "beforeViewport": [
+        "QC-001",
+        "QC-012",
+        0
+      ],
+      "targetViewport": [
+        "QC-139",
+        "QC-150",
+        5520
+      ],
+      "nativeMs": 243,
+      "apiMs": 270,
+      "highlightMs": 278,
+      "trustedBrowserClick": true,
+      "nativeSelected": 150,
+      "trustedNativeClick": true
+    }
+  ],
+  "modes": [
+    {
+      "reason": "toolbox aggregate radio",
+      "file": {
+        "mode": "aggregate"
+      },
+      "aggregateState": true
+    },
+    {
+      "reason": "aggregate rail return to desktop",
+      "file": {
+        "mode": "desktop"
+      },
+      "aggregateState": false
+    },
+    {
+      "reason": "quick dock aggregate button",
+      "file": {
+        "mode": "aggregate"
+      },
+      "aggregateState": true
+    },
+    {
+      "reason": "fresh container resumed the persisted aggregate preference",
+      "file": {
+        "mode": "aggregate"
+      },
+      "aggregateState": true
+    },
+    {
+      "reason": "page reload",
+      "file": {
+        "mode": "aggregate"
+      },
+      "aggregateState": true
+    },
+    {
+      "reason": "toolbox desktop radio",
+      "file": {
+        "mode": "desktop"
+      },
+      "aggregateState": false
+    },
+    {
+      "reason": "page reload",
+      "file": {
+        "mode": "desktop"
+      },
+      "aggregateState": false
+    }
+  ],
+  "modePostsAfterRestart": [
+    "leave"
+  ],
+  "pageErrors": [],
+  "stream": {
+    "streamStart": {
+      "framesRendered": 2,
+      "dropCount": 0,
+      "stallCount": 0,
+      "lastRenderAt": 1689.0999999642372
+    },
+    "streamEnd": {
+      "framesRendered": 499,
+      "dropCount": 0,
+      "stallCount": 0,
+      "lastRenderAt": 18922.399999976158
+    }
+  },
+  "method": "Trusted Edge click to synthetic Electron click, HTTP response and observed highlight. Container clock measured via local round trips.",
+  "fixture": "The initial run finished click/exit measurements before its reload helper attempted to open a covered desktop handle. Reload and persistence checks were completed separately via the aggregate settings button on a fresh container with the same isolated volume."
+}

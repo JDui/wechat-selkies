@@ -1,0 +1,76 @@
+{
+  "checks": [
+    "定位中出现 aria-busy；回聊天区点击或输入、Esc、点另一行均发送匹配会话 ID 的 cancel_open，定位结束后忙碌标记清除。",
+    "covered 在宽屏且聚合覆盖有效时返回 qq，定位中、原生视图、窄屏折叠或抽屉均返回空值。"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "open",
+      "id": "extra-1"
+    },
+    {
+      "action": "cancel_open",
+      "id": "extra-1"
+    },
+    {
+      "action": "open",
+      "id": "extra-2"
+    },
+    {
+      "action": "cancel_open",
+      "id": "extra-2"
+    },
+    {
+      "action": "open",
+      "id": "extra-4"
+    },
+    {
+      "action": "cancel_open",
+      "id": "extra-4"
+    },
+    {
+      "action": "open",
+      "id": "extra-5"
+    },
+    {
+      "action": "cancel_open",
+      "id": "extra-5"
+    },
+    {
+      "action": "open",
+      "id": "extra-6"
+    },
+    {
+      "action": "native",
+      "app": "qq"
+    },
+    {
+      "action": "resume"
+    }
+  ],
+  "measurements": [
+    {
+      "cancelled": "extra-1",
+      "interaction": "chat click",
+      "coveredWhenIdle": "qq"
+    },
+    {
+      "cancelled": "extra-2",
+      "interaction": "chat typing",
+      "coveredWhenIdle": "qq"
+    },
+    {
+      "cancelled": "extra-4",
+      "interaction": "Escape",
+      "coveredWhenIdle": "qq"
+    },
+    {
+      "cancelled": "extra-5",
+      "interaction": "other row",
+      "coveredWhenIdle": "qq"
+    }
+  ]
+}

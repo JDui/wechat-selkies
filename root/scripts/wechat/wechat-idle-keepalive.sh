@@ -155,6 +155,10 @@ perform_keepalive_action() {
 }
 
 run_once() {
+    # The selected app must keep focus while the user is in aggregate mode.
+    if [ -d /tmp/selkies-aggregate-active ]; then
+        return 0
+    fi
     if ! pgrep -af "/usr/bin/wechat" >/dev/null 2>&1; then
         log "skip keepalive: wechat process not running"
         return 0

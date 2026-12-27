@@ -1,0 +1,8 @@
+{"check": "production init ready", "packages": ["linuxqq=3.2.32-51802", "wechat=4.1.13.9"], "active": "qq", "fixed": ["qq", "wechat"], "visible": {"wechat": 2, "qq": 2}, "frames": {"wechat": [372, 194, 280, 380], "qq": [352, 154, 1024, 768]}, "openbox_running": true}
+{"check": "same desktop D-Bus", "participants": {"wechat": true, "qq": true, "bridge": true}}
+{"check": "direct AT-SPI login view", "app": "wechat", "attached": true, "status": "no_list", "row_count": 0}
+{"check": "direct AT-SPI login view", "app": "qq", "attached": true, "status": "no_list", "row_count": 0}
+{"check": "production bridge scan", "sources": {"wechat": "no_list", "qq": "no_list"}, "row_count": 0}
+{"check": "official login focus", "app": "wechat", "source": "no_list", "inset": 0.29296875}
+{"check": "official login focus", "app": "qq", "source": "no_list", "inset": 0.0}
+{"check": "desktop restored", "available": ["wechat", "qq"], "visibility_match": true, "pre_frames": {"wechat": [372, 194, 280, 380], "qq": [352, 154, 1024, 768]}, "post_frames": {"wechat": [372, 194, 280, 380], "qq": [352, 154, 1024, 768]}, "active": "qq"}

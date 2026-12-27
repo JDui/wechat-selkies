@@ -3,6 +3,7 @@
   var api = new URL("../api/dock-download/", document.currentScript.src).pathname;
   var client = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) { return n.toString(16).padStart(2, "0"); }).join("");
   var holding = false, busy = false, timer, seen = new Set(), notices = new Set(), noticeTimer;
+  var geometryPending = false;
   var notice = null, dragSerial = 0;
   var paths = {
     "client-to-remote": "M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5",
@@ -47,11 +48,30 @@
       return c.width > 0 && c.height > 0 && r.width > 100 && r.height > 100;
     }).sort(function (a, b) { return b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height; })[0];
   }
+  function railGeometry(canvas, r) {
+    var rail = document.getElementById("selkies-aggregate-rail");
+    if (!rail || rail.hidden) return null;
+    var tab = rail.dataset.overlay === "1" && rail.dataset.folded === "1";
+    var target = tab ? rail.querySelector('[data-aggregate-action="expand"]') : rail;
+    if (!target || target.hidden || getComputedStyle(target).visibility !== "visible") return null;
+    // The dock can be hidden inside a folded drawer. Only the visible rail
+    // or its tab may receive drops, with no desktop padding over chat content.
+    var bounds = rail.getBoundingClientRect(), hit = tab ? target.getBoundingClientRect() : bounds;
+    var left = Math.max(0, r.left, bounds.left, hit.left), top = Math.max(0, r.top, bounds.top, hit.top);
+    var right = Math.min(window.innerWidth, r.right, bounds.right, hit.right);
+    var bottom = Math.min(window.innerHeight, r.bottom, bounds.bottom, hit.bottom);
+    var x = Math.ceil((left - r.left) * canvas.width / r.width), y = Math.ceil((top - r.top) * canvas.height / r.height);
+    var width = Math.floor((right - r.left) * canvas.width / r.width) - x;
+    var height = Math.floor((bottom - r.top) * canvas.height / r.height) - y;
+    return width > 0 && width < canvas.width && height > 0 ? [x, y, width, height] : null;
+  }
   function geometry(shell) {
-    if (document.hidden || shell.getAttribute("data-visible") !== "1") return null;
+    var aggregate = shell.dataset.aggregate === "1";
+    if (document.hidden || (!aggregate && shell.getAttribute("data-visible") !== "1")) return null;
     var canvas = surface();
     if (!canvas || document.pointerLockElement) return null;
     var r = canvas.getBoundingClientRect();
+    if (aggregate) return railGeometry(canvas, r);
     var expandedDrop = shell.dataset.dropPhase === "target" || shell.dataset.dropPhase === "preparing";
     var dock = shell.querySelector(shell.getAttribute("data-collapsed") === "1" && !expandedDrop ? "#selkies-bottom-dock-collapsed-toggle" : "#selkies-bottom-action-dock").getBoundingClientRect();
     var left = Math.max(r.left, dock.left - 24), top = Math.max(r.top, dock.top - 24);
@@ -148,7 +168,10 @@
       var transferActive = shell.dataset.dropPhase === "target" || shell.dataset.dropPhase === "preparing";
       // Renew the 3-second lease less often at rest; pointerdown still refreshes
       // immediately and dragging / file preparation keeps the original cadence.
-      timer = setTimeout(tick, holding ? 100 : document.hidden ? 2000 : transferActive ? 750 : 1500);
+      if (geometryPending) {
+        geometryPending = false;
+        tick();
+      } else timer = setTimeout(tick, holding ? 100 : document.hidden ? 2000 : transferActive ? 750 : 1500);
     }
   }
   document.addEventListener("pointerdown", function (e) {
@@ -166,6 +189,11 @@
   window.addEventListener("blur", release);
   document.addEventListener("visibilitychange", tick);
   window.addEventListener("resize", tick);
+  window.addEventListener("selkies-aggregate-geometry", function () {
+    // Coalesce layout changes during a request without delaying the new lease.
+    if (busy) geometryPending = true;
+    else tick();
+  });
   document.addEventListener("fullscreenchange", tick);
   window.addEventListener("pagehide", function () {
     navigator.sendBeacon(api + "geometry", new Blob([JSON.stringify({client: client, rect: null})], {type: "application/json"}));

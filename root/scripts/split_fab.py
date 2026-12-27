@@ -627,7 +627,7 @@ class SplitFab:
 
     def on_click(self, event):
         self.mark_interaction()
-        if self.busy:
+        if self.busy or os.path.isdir(window_tiler.AGGREGATE_MARKER):
             return
         mode = self.mode_from_point(event.x, event.y)
         if mode in {"wechat", "qq"}:
@@ -644,9 +644,19 @@ class SplitFab:
         self.run_split_async(mode)
 
     def poll(self):
-        count = self.count_tilable_windows()
+        # Reuse the existing tick without polling HTTP or counting windows
+        # while the aggregate rail owns the desktop.
+        if os.path.isdir(window_tiler.AGGREGATE_MARKER):
+            if self.visible:
+                self.cancel_animation("panel")
+                self.root.withdraw()
+                self.visible = False
+                self.hover_mode = None
+                self.is_hovering = False
+            self.root.after(self.poll_interval_ms, self.poll)
+            return
 
-        should_show = count >= 2
+        should_show = self.count_tilable_windows() >= 2
         if should_show and not self.visible:
             self.mark_interaction()
             self.animate_appear()

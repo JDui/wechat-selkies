@@ -77,14 +77,27 @@ function persistedTask(task) {
 }
 
 async function saveTask(task) {
-  await withStore("readwrite", function (store) { store.put(persistedTask(task)); });
+  try {
+    await withStore("readwrite", function (store) {
+      if (task.status !== "cancelled") store.put(persistedTask(task));
+    });
+  } catch (error) {
+    // A quota failure only disables local resume. It must not block the
+    // server's final result, or prevent the next queued upload from running.
+    if (!task.cacheWarning) publishUploadDiagnostic("upload-cache-error", { errorName: error.name });
+    task.cacheWarning = true;
+  }
 }
 
 async function removeTask(localId) {
-  await withStore("readwrite", function (store) { store.delete(localId); });
+  try {
+    await withStore("readwrite", function (store) { store.delete(localId); });
+  } catch (error) {
+    publishUploadDiagnostic("upload-cache-error", { errorName: error.name });
+  }
 }
 
-function publish(task) {
+function publish(task, restored) {
   var snapshot = {
     localId: task.localId,
     sessionId: task.sessionId || null,
@@ -97,14 +110,17 @@ function publish(task) {
     error: task.error || ""
   };
   postMessage({ type: "task", task: snapshot });
-  channel.postMessage({ type: "upload-summary", task: snapshot });
+  // Reopening the panel must not replay old completions or pending records
+  // into the dashboard, including dashboards open in other tabs.
+  if (!restored) channel.postMessage({ type: "upload-summary", task: snapshot });
 }
 
-async function getToken(force) {
+async function getToken(force, signal) {
   var now = Math.floor(Date.now() / 1000);
   if (!force && tokenState && tokenState.expires_at > now + 20) return tokenState.token;
   var response = await fetch(api("token"), {
     method: "POST",
+    signal: signal,
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: "{}"
@@ -115,7 +131,7 @@ async function getToken(force) {
 }
 
 async function authorizedFetch(url, options, retryAuth) {
-  var token = await getToken(false);
+  var token = await getToken(false, options.signal);
   var headers = new Headers(options.headers || {});
   headers.set("Authorization", "Bearer " + token);
   options.headers = headers;
@@ -124,23 +140,57 @@ async function authorizedFetch(url, options, retryAuth) {
   if (response.status === 401 && retryAuth !== false) {
     var code = await responseErrorCode(response);
     if (String(code).toLowerCase() === "stale_session") return response;
-    token = await getToken(true);
+    token = await getToken(true, options.signal);
     headers.set("Authorization", "Bearer " + token);
     response = await fetch(url, options);
   }
   return response;
 }
 
+// Keep the timeout through response body consumption, including auth refresh.
+// A stuck create/complete would otherwise hold up the entire serial queue.
+async function withControlTimeout(task, operation) {
+  var controller = new AbortController();
+  if (task) task.controllers.add(controller);
+  var timedOut = false;
+  var timeoutId = setTimeout(function () {
+    timedOut = true;
+    controller.abort();
+  }, CHUNK_REQUEST_TIMEOUT_MS);
+  try {
+    return await operation(controller.signal);
+  } catch (error) {
+    if (timedOut) throw new Error("上传服务响应超时，请检查上传结果后重试");
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+    if (task) task.controllers.delete(controller);
+  }
+}
+
+function sessionRequest(task, path, options) {
+  return withControlTimeout(task, async function (signal) {
+    options.signal = signal;
+    var response = await authorizedFetch(api(path), options);
+    if (options.method === "GET" && response.status === 404) return null;
+    if (!response.ok) throw await responseError(response);
+    if (options.method !== "DELETE") return response.json();
+  });
+}
+
+// A quick pause/resume can put a task back in the queue while its previous
+// request is still unwinding. Only schedule() may start the replacement run.
+function interrupted(task) {
+  return task.status === "paused" || task.status === "cancelled" || task.status === "queued";
+}
+
 async function createRemoteSession(task) {
-  task.status = "creating";
-  publish(task);
-  var response = await authorizedFetch(api("sessions"), {
+  var remote = await sessionRequest(task, "sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ file_name: task.fileName, size: task.size })
   });
-  if (!response.ok) throw await responseError(response);
-  var remote = await response.json();
+  if (interrupted(task)) return;
   task.sessionId = remote.id;
   task.sessionEpoch = Number(tokenState && tokenState.session_epoch) || 0;
   task.chunkSize = remote.chunk_size;
@@ -151,22 +201,22 @@ async function createRemoteSession(task) {
 
 async function refreshRemoteSession(task) {
   if (!task.sessionId) return false;
-  var response = await authorizedFetch(api("sessions/" + task.sessionId), { method: "GET" });
-  if (response.status === 404) {
+  var remote = await sessionRequest(task, "sessions/" + task.sessionId, { method: "GET" });
+  if (interrupted(task)) return false;
+  if (!remote) {
     task.sessionId = null;
     task.sessionEpoch = 0;
     return false;
   }
-  if (!response.ok) throw await responseError(response);
-  var remote = await response.json();
   var currentServiceChunkSize = Number(tokenState && tokenState.chunk_size) || 0;
   if (currentServiceChunkSize > 0
       && Number(remote.chunk_size) > currentServiceChunkSize
       && !task.sessionMigrationAttempted) {
     task.sessionMigrationAttempted = true;
     try {
-      await authorizedFetch(api("sessions/" + task.sessionId), { method: "DELETE" });
+      await sessionRequest(task, "sessions/" + task.sessionId, { method: "DELETE" });
     } catch (_) {}
+    if (interrupted(task)) return false;
     task.sessionId = null;
     task.sessionEpoch = 0;
     task.chunkSize = 0;
@@ -224,7 +274,7 @@ function isStaleSessionError(error) {
 }
 
 async function resetTaskForCurrentSession(task, recoveryCount) {
-  if (task.status === "paused" || task.status === "cancelled") return false;
+  if (interrupted(task)) return false;
   task.controllers.forEach(function (controller) { controller.abort(); });
   task.sessionId = null;
   task.sessionEpoch = 0;
@@ -241,7 +291,7 @@ async function resetTaskForCurrentSession(task, recoveryCount) {
   await saveTask(task);
   publish(task);
   await sleep(Math.min(2500, recoveryCount * 500));
-  return task.status !== "paused" && task.status !== "cancelled";
+  return !interrupted(task);
 }
 
 function sleep(ms) {
@@ -253,7 +303,7 @@ async function uploadChunk(task, index) {
   var end = Math.min(task.size, start + task.chunkSize);
   var attempt = 0;
   while (attempt < MAX_RETRIES) {
-    if (task.status === "paused" || task.status === "cancelled") throw new DOMException("Aborted", "AbortError");
+    if (interrupted(task)) throw new DOMException("Aborted", "AbortError");
     if (task.staleSession) throw task.staleError || new Error("stale_session");
     var controller = new AbortController();
     var timedOut = false;
@@ -290,9 +340,13 @@ async function uploadChunk(task, index) {
       // The server accepted the chunk; don't let a slow local IndexedDB write
       // turn that successful PUT into a misleading timeout.
       clearChunkTimeout();
+      if (interrupted(task)) throw new DOMException("Aborted", "AbortError");
       var previous = task.uploadedBytes;
-      task.uploadedBytes = remote.uploaded_bytes;
-      task.uploadedChunks = remote.uploaded_chunks;
+      // Parallel PUT replies can arrive out of order.
+      if (remote.uploaded_bytes >= previous) {
+        task.uploadedBytes = remote.uploaded_bytes;
+        task.uploadedChunks = remote.uploaded_chunks;
+      }
       updateSpeed(task, task.uploadedBytes - previous);
       await saveTask(task);
       publish(task);
@@ -306,6 +360,7 @@ async function uploadChunk(task, index) {
       });
       return;
     } catch (error) {
+      if (interrupted(task)) throw error;
       if (timedOut) {
         error = new Error("chunk request timed out");
         error.name = "TimeoutError";
@@ -367,7 +422,7 @@ async function uploadChunk(task, index) {
         timeout: !!(error && error.timeout)
       });
       await sleep(Math.min(8000, 500 * Math.pow(2, attempt - 1)));
-      if (task.status === "paused" || task.status === "cancelled") {
+      if (interrupted(task)) {
         throw new DOMException("Aborted", "AbortError");
       }
       task.status = "uploading";
@@ -422,32 +477,38 @@ async function runTask(task) {
   if (!task.file || task.status === "paused" || task.status === "cancelled" || task.status === "complete") return;
   task.controllers = task.controllers || new Set();
   var sessionRecoveries = 0;
-  while (task.status !== "paused" && task.status !== "cancelled" && task.status !== "complete") {
+  while (true) {
+    task.status = "creating";
     task.error = "";
     task.staleSession = false;
     task.staleError = null;
     task.speedAt = performance.now();
     task.speedBytes = 0;
     try {
+      publish(task);
+      if (task.sessionId) await refreshRemoteSession(task);
+      if (interrupted(task)) return;
       if (!task.sessionId) await createRemoteSession(task);
-      else if (!(await refreshRemoteSession(task))) await createRemoteSession(task);
+      if (interrupted(task)) return;
       task.status = "uploading";
       publish(task);
       await uploadMissingChunks(task);
-      if (task.status === "paused" || task.status === "cancelled") return;
+      if (interrupted(task)) return;
       task.status = "completing";
       publish(task);
-      var response = await authorizedFetch(api("sessions/" + task.sessionId + "/complete"), { method: "POST" });
-      if (!response.ok) throw await responseError(response);
-      var remote = await response.json();
+      var remote = await sessionRequest(task, "sessions/" + task.sessionId + "/complete", { method: "POST" });
+      if (interrupted(task)) return;
+      if (!remote || remote.completed === false || remote.uploaded_bytes !== task.size) {
+        throw new Error("远端未确认文件已完整写入，请检查上传结果后重试");
+      }
       task.uploadedBytes = remote.uploaded_bytes;
       task.status = "complete";
       task.speedBytesPerSecond = 0;
-      await saveTask(task);
       publish(task);
+      await saveTask(task);
       return;
     } catch (error) {
-      if (error && error.name === "AbortError" && (task.status === "paused" || task.status === "cancelled")) return;
+      if (interrupted(task)) return;
       if (isStaleSessionError(error) && sessionRecoveries < MAX_SESSION_RECOVERIES) {
         sessionRecoveries += 1;
         if (!(await resetTaskForCurrentSession(task, sessionRecoveries))) return;
@@ -457,8 +518,8 @@ async function runTask(task) {
       task.error = isStaleSessionError(error)
         ? "登录会话持续被其他客户端接管，请关闭其他页面后重试"
         : uploadErrorMessage(error);
-      await saveTask(task);
       publish(task);
+      await saveTask(task);
       return;
     }
   }
@@ -522,12 +583,14 @@ async function addFiles(files) {
 
 async function cancelTask(task) {
   task.status = "cancelled";
+  task.error = "";
+  task.speedBytesPerSecond = 0;
   task.controllers.forEach(function (controller) { controller.abort(); });
-  if (task.sessionId) {
-    try { await authorizedFetch(api("sessions/" + task.sessionId), { method: "DELETE" }); } catch (_) {}
-  }
-  await removeTask(task.localId);
   publish(task);
+  await removeTask(task.localId);
+  if (task.sessionId) {
+    try { await sessionRequest(null, "sessions/" + task.sessionId, { method: "DELETE" }); } catch (_) {}
+  }
 }
 
 async function restoreTasks() {
@@ -540,12 +603,13 @@ async function restoreTasks() {
   });
   db.close();
   records.forEach(function (record) {
+    if (tasks.has(record.localId)) return;
     record.file = null;
     record.status = record.status === "complete" ? "complete" : "needs-file";
     record.controllers = new Set();
     record.speedBytesPerSecond = 0;
     tasks.set(record.localId, record);
-    publish(record);
+    publish(record, true);
   });
 }
 
@@ -553,7 +617,7 @@ onmessage = async function (event) {
   var message = event.data || {};
   if (message.type === "init") {
     try {
-      await getToken(false);
+      await withControlTimeout(null, function (signal) { return getToken(false, signal); });
       await restoreTasks();
       postMessage({ type: "ready" });
     } catch (error) {
@@ -583,18 +647,21 @@ onmessage = async function (event) {
     return;
   }
   var task = tasks.get(message.localId);
-  if (!task) return;
+  if (!task || task.status === "cancelled" || task.status === "complete") return;
   if (message.type === "pause") {
+    if (task.status !== "uploading" && task.status !== "retrying") return;
     task.status = "paused";
+    task.speedBytesPerSecond = 0;
+    task.error = "";
     task.controllers.forEach(function (controller) { controller.abort(); });
-    await saveTask(task);
     publish(task);
-  } else if (message.type === "resume" && task.file) {
+    await saveTask(task);
+  } else if (message.type === "resume" && task.file && task.status === "paused") {
     task.status = "queued";
     await saveTask(task);
     publish(task);
     schedule();
-  } else if (message.type === "retry" && task.file) {
+  } else if (message.type === "retry" && task.file && task.status === "error") {
     task.status = "queued";
     task.error = "";
     publish(task);

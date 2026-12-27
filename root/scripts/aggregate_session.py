@@ -1,0 +1,861 @@
+"""Coordinate one aggregate layout per remote desktop, shared by all its views."""
+
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+
+from aggregate_index import ChatIndex, identity, signature
+from aggregate_paging import collect, fingerprint, locate
+from aggregate_labels import parse_row
+
+
+APPS = ("wechat", "qq")
+LAUNCHERS = {
+    "wechat": "/scripts/wechat/wechat-start.sh",
+    "qq": "/scripts/qq/qq-launch.sh",
+}
+
+
+def start_app(app):
+    # Being absent from the window list does not imply that a client is stopped.
+    # In particular, do not restart profiles that are still running in the tray.
+    launcher = LAUNCHERS[app]
+    pattern = (rf"^((/usr/bin|/opt/QQ|/opt/wechat)/{app}|"
+               rf"((/usr)?/bin/)?bash[[:space:]]+/scripts/run-desktop-app\.sh[[:space:]]+{app})([[:space:]]|$)")
+    result = subprocess.run(
+        ["pgrep", "-f", pattern],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=False,
+    )
+    if result.returncode == 0:
+        return None
+    if result.returncode != 1 or not os.access("/usr/bin/" + app, os.X_OK):
+        raise RuntimeError("client unavailable")
+    # Normally the bridge is started by Openbox as the desktop user. Never
+    # launch a GUI client as root if a supervisor started this bridge instead.
+    command = ["s6-setuidgid", "abc", launcher] if os.geteuid() == 0 else [launcher]
+    child = subprocess.Popen(
+        command, start_new_session=True, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    # The launcher stays alive for the client lifetime, even after leaving the mode.
+    threading.Thread(target=child.wait, daemon=True).start()
+    return child
+
+
+class AggregateSession:
+    def __init__(self, windows=None, marker=None, provider=None, preference_path=None):
+        self._windows = windows
+        self._marker = marker
+        self._preference_path = preference_path
+        enabled = self._load_mode()
+        self._mark_active(enabled)
+        self._lock = threading.Lock()
+        self._last_layout_key = None
+        self._selected = "wechat"
+        self._expanded = True
+        # Show exactly one original client when the accessibility tree does
+        # not contain the desired chat. Save the owner, not just the app name.
+        self._native = ""
+        self._native_owner = None
+        self._chats = ChatIndex()
+        self._provider = provider
+        self._pager = provider
+        self._backfill = os.environ.get("SELKIES_AGGREGATE_BACKFILL", "true").lower() not in {
+            "no", "off", "false", "0"}
+        self._fast_open = os.environ.get("SELKIES_AGGREGATE_FAST_OPEN", "true").lower() not in {
+            "no", "off", "false", "0"}
+        self._page_job = None
+        self._locating = None
+        self._locating_id = ""
+        self._last_poll = 0
+        self._covered_by_rail = ""
+        self._interacted_at = 0
+        self._avatars = None
+        self._portrait_versions = {}
+        self._scanning = False
+        self._scan_ready = None
+        self._next_scan = 0
+        self._open_epoch = 0
+        self._launching = {}
+        self._launch_focus = None
+        self._state = {
+            "enabled": enabled, "active": "other", "available": [], "launching": [],
+            "persistence_error": False,
+            "conversations": [], "active_conversation": "", "sources": {}, "expanded": True, "inset": 0,
+            "native": "", "coverage": {}, "revision": time.time_ns() // 1_000_000,
+        }
+
+    def _load_mode(self):
+        # Shared by all viewers of this desktop. Do not persist conversation
+        # details, a selected application, native popups or live window IDs.
+        if self._preference_path is None:
+            return False
+        try:
+            with self._preference_path.open("rb") as stream:
+                data = json.loads(stream.read(1024))
+            return isinstance(data, dict) and data.get("mode") == "aggregate"
+        except (OSError, ValueError, RecursionError):
+            return False
+
+    def _save_mode(self):
+        path = self._preference_path
+        if path is None:
+            return
+        temporary = None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".aggregate-mode-",
+                                             mode="w", encoding="utf-8", delete=False) as stream:
+                temporary = stream.name
+                json.dump({"mode": "aggregate" if self._state["enabled"] else "desktop"}, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            self._publish(persistence_error=False)
+        except OSError:
+            if temporary:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+            self._publish(persistence_error=True)
+
+    def _init_windows(self):
+        if self._windows is None:
+            from aggregate_windows import AggregateWindows
+            self._windows = AggregateWindows()
+
+    def _mark_active(self, active):
+        # The optional Tk split button can cheaply check this without an HTTP
+        # poll. Never write to a pre-existing file or remove directory contents.
+        if self._marker is None:
+            return
+        try:
+            if active:
+                self._marker.mkdir(mode=0o700, exist_ok=True)
+            else:
+                self._marker.rmdir()
+        except OSError:
+            pass  # CLI commands still consult the bridge's authoritative state.
+
+    def _publish(self, **values):
+        # Publish complete snapshots. A notification pull may be concurrent with
+        # a slow focus operation, and must not block or see half a transition.
+        if any(self._state.get(key) != value for key, value in values.items()):
+            revision = self._state["revision"] + 1
+            if "conversations" in values:
+                # Keep just the current pictures by reference. Track when
+                # each became continuously available; no per-viewer history.
+                versions = {}
+                for item in values["conversations"]:
+                    picture = item.get("avatar")
+                    if picture:
+                        key = item["app"], item["id"]
+                        prior = self._portrait_versions.get(key)
+                        versions[key] = prior if prior and prior[0] == picture else (picture, revision)
+                self._portrait_versions = versions
+            self._state = {**self._state, **values, "revision": revision}
+
+    def for_viewer(self, snapshot, known):
+        """Omit only pictures this viewer already has, with a full fallback."""
+        if not known or len(known) > 16 or not known.isascii() or not known.isdecimal():
+            return snapshot
+        base = int(known)
+        versions = self._portrait_versions
+        if not versions or snapshot is not self._state or not 0 < base < snapshot["revision"]:
+            return snapshot
+        entries = []
+        for item in snapshot["conversations"]:
+            if item.get("avatar"):
+                prior = versions.get((item["app"], item["id"]))
+                if prior and prior[1] <= base and prior[0] == item["avatar"]:
+                    item = {**item, "avatar": True}
+            entries.append(item)
+        return {**snapshot, "conversations": entries}
+
+    def _observe(self, snapshot):
+        available = [app for app in APPS if app in snapshot["available"]]
+        self._chats.reconcile(snapshot)
+        active = snapshot["active"] if snapshot["active"] in available else "other"
+        if active != "other":
+            self._selected = active
+        now = time.monotonic()
+        for app, (child, deadline) in list(self._launching.items()):
+            if app in available or child.returncode is not None or now >= deadline:
+                del self._launching[app]
+        inset = self._inset(snapshot)
+        limit = snapshot.get("inset_limit", snapshot["width"]) + self._chats.width(active)
+        overlay = snapshot.get("overlay")
+        if overlay and overlay[0] < snapshot.get("origin", 0) + inset:
+            # File choosers, media viewers and calls must not be hidden
+            # behind the local chat list. Keep a drawer handle available.
+            limit = 0
+        self._publish(enabled=True, active=active, native=self._native, available=available, launching=list(self._launching),
+                      expanded=self._expanded, inset=min(inset, limit) / snapshot["width"],
+                      **self._chats.view(active))
+
+    def _inset(self, snapshot):
+        width = snapshot["width"]
+        if self._native or width < 560:
+            return 0
+        return 300 if self._expanded and width >= 860 else 88
+
+    def _apply(self, snapshot, app, **options):
+        if "covered" in snapshot:
+            options["keep_mapped"] = self._backfill
+        return self._windows.apply(app, **options)
+
+    def _layout_key(self, snapshot, target, covered):
+        return (target, covered, self._native, self._expanded, snapshot["width"], snapshot["height"],
+                tuple(snapshot["available"]), snapshot.get("signature"))
+
+    def _arrange(self, snapshot, app=None, *, passive=False):
+        self._chats.reconcile(snapshot)
+        available = snapshot["available"]
+        if self._native and (self._native not in available
+                             or self._native_owner != identity(snapshot, self._native)
+                             or snapshot["active"] in APPS and snapshot["active"] != self._native):
+            self._native, self._native_owner = "", None
+            self._last_layout_key = None
+        target = next((a for a in (app, snapshot["active"], self._selected, *available)
+                       if a in available), None)
+        covered = 0 if self._native else self._chats.width(target)
+        key = self._layout_key(snapshot, target, covered)
+        frame = snapshot.get("frames", {}).get(target)
+        # A client can reposition itself after an asynchronous WM resize.
+        # Check the actual edge even when no app or display ID changed.
+        drift = (frame and covered and target not in snapshot.get("fixed", ()) and snapshot["active"] == target and
+                 frame[0] + covered > snapshot.get("origin", 0) + self._inset(snapshot) + 2)
+        if target and (not passive or key != self._last_layout_key or drift):
+            snapshot = self._apply(snapshot, target, focus=not passive, left_inset=self._inset(snapshot),
+                                   native_width=covered)
+        self._last_layout_key = self._layout_key(snapshot, target, covered)
+        self._observe(snapshot)
+        if app and snapshot["active"] != app:
+            return "focus_failed"
+        return ""
+
+    def _safe_to_page(self, snapshot, app, source):
+        if (self._native or not self._state["enabled"] or self._locating
+                or time.monotonic() - self._last_poll > 3.5
+                or snapshot.get("blocking") or snapshot.get("overlay")
+                or identity(snapshot, app) != source.identity
+                or app in snapshot.get("fixed", ()) or app in snapshot.get("hidden", ())
+                or snapshot["active"] not in APPS):
+            return False
+        if app != snapshot["active"]:
+            return app in snapshot.get("covered", ())
+        frame = snapshot.get("frames", {}).get(app)
+        inset = min(self._inset(snapshot), round(self._state["inset"] * snapshot["width"]))
+        return bool(frame and inset and source.width and self._covered_by_rail == app
+                    and time.time() - self._interacted_at >= 3
+                    and frame[0] + source.width <= snapshot.get("origin", 0) + inset)
+
+    def _schedule_pages(self, snapshot):
+        if not self._backfill or self._page_job or self._scanning or self._locating:
+            return
+        for app in sorted(self._chats.sources, key=lambda name: name == snapshot["active"]):
+            source = self._chats.sources[app]
+            page = source.page
+            if (not page.get("handle") or not 2 <= len(page.get("rows", ())) <= 48
+                    or len(source.rows) != len(page["rows"]) or time.monotonic() < source.retry
+                    or any(page.get(flag) for flag in ("pending", "unstable", "capped"))
+                    or not (page.get("viewport_only") or source.coverage["reason"] in
+                            {"missing", "recycled", "position_gap", "viewport"})
+                    or not self._safe_to_page(snapshot, app, source)):
+                continue
+            if self._pager is None:
+                # The other client must still be scanned while this one is moving.
+                from aggregate_accessibility import AccessibleChats
+                self._pager = AccessibleChats()
+            source.last_fill = "running"
+            self._page_job = (app, threading.Event())
+            self._publish(**self._chats.view(self._state["active"]))
+            threading.Thread(target=self._fill, args=(self._page_job, self._open_epoch, self._chats,
+                             snapshot["active"], source, page), name="aggregate-pages", daemon=True).start()
+            return
+
+    def _fill(self, job, epoch, index, active, source, initial):
+        app, done = job
+
+        def current():
+            return (self._open_epoch == epoch and self._chats is index and index.sources.get(app) is source
+                    and source.page is initial and self._page_job is job)
+
+        def allowed():
+            if not current():
+                return False
+            live = self._windows.inspect()
+            return live["active"] == active and self._safe_to_page(live, app, source) and current()
+
+        def progress(count):
+            # Keep the sidebar stable. Only the small source tooltip changes.
+            if current() and count >= source.coverage.get("found", 0) + 40:
+                with self._lock:
+                    if current():
+                        source.coverage["found"] = count
+                        self._publish(**index.view(active))
+
+        # The normal scanner can be reading the other client concurrently.
+        # Use a separate X11 connection and keep supplementary images private
+        # until the original viewport has been recovered and verified.
+        portraits = {}
+        page_cache = None
+        avatar_seconds, avatar_bytes = 1.0, 384 * 1024
+
+        def capture_page(page):
+            nonlocal page_cache, avatar_seconds, avatar_bytes
+            pid, xid = source.identity
+            rect = page.get("avatar_viewport") or page.get("list_rect")
+            verify = getattr(self._pager, "verify_avatars", None)
+            if (not xid or not rect or not callable(verify) or avatar_seconds <= 0
+                    or avatar_bytes <= 0 or len(portraits) >= 96 or not allowed()):
+                return
+            if page_cache is None:
+                from aggregate_avatars import AvatarCache
+                page_cache = AvatarCache()
+
+            def check_rows(rows):
+                return verify(app, pid, rows) if allowed() else set()
+
+            began = time.monotonic()
+            try:
+                images = page_cache.augment(app, pid, xid, page["rows"], rect, verify=check_rows)
+            finally:
+                avatar_seconds -= time.monotonic() - began
+            for row in page["rows"]:
+                picture = images.get(row.get("key"))
+                if not picture or len(picture) > avatar_bytes or len(portraits) >= 96:
+                    continue
+                key = fingerprint(app, row), row.get("position")
+                if key not in portraits:
+                    portraits[key] = picture
+                    avatar_bytes -= len(picture)
+
+        status, result = "paused", {}
+        try:
+            result = collect(self._pager, app, source.identity[0], initial, allowed, progress,
+                             on_page=capture_page if app == "wechat" else None)
+            if result["status"] != "interrupted" and allowed():
+                status = result["status"]
+        except Exception:
+            status = "partial"
+        finally:
+            if page_cache is not None:
+                page_cache.clear()
+            with self._lock:
+                if self._chats is index and index.sources.get(app) is source:
+                    if not current():
+                        status = "paused"
+                    elif status in ("supplemented", "partial") and result.get("restored"):
+                        if not source.remember(app, result["rows"], portraits=portraits):
+                            status = "partial"
+                    source.last_fill = status
+                    source.coverage.pop("found", None)
+                    delay = {"paused": 3, "partial": 35, "unsupported": 180, "supplemented": 150}
+                    source.retry = time.monotonic() + delay.get(status, 35)
+                    self._publish(**index.view(self._state["active"]))
+                if self._page_job is job:
+                    self._page_job = None
+                done.set()
+
+    def _request_scan(self, snapshot, force=False):
+        # Driven by existing notification pulls. No clients or no aggregate
+        # session means no continued collection in the background.
+        if force:
+            self._next_scan = 0
+        if self._scanning or time.monotonic() < self._next_scan:
+            return
+        jobs = []
+        for app, source in self._chats.sources.items():
+            if (self._page_job and app == self._page_job[0]) or self._locating == app:
+                continue  # Don't publish intermediate pages as the user's list.
+            # QQ can keep a non-resizable main window after signing in. A
+            # passive read is safe only via the verified conversation list.
+            # A login frame has no such list and remains native-only.
+            if (app != "qq" and app in snapshot.get("fixed", ())) or not source.identity[0]:
+                status = "no_list" if app in snapshot.get("fixed", ()) else "unavailable"
+                source.replace(app, {"status": status}, None, {})
+            else:
+                jobs.append((app, source))
+        if not jobs:
+            self._observe(snapshot)
+            return
+        jobs.sort(key=lambda job: job[0] != snapshot["active"])
+        self._scanning = True
+        self._next_scan = time.monotonic() + 0.49
+        complete = threading.Event()
+        self._scan_ready = complete
+        threading.Thread(target=self._scan, args=(self._chats, jobs, complete),
+                         name="aggregate-chats", daemon=True).start()
+        return complete
+
+    def _scan(self, index, jobs, complete):
+        # Do not hold the window/session lock during IPC. Leaving the mode
+        # immediately invalidates every outstanding read, including avatar data.
+        started = time.monotonic()
+        try:
+            for app, source in jobs:
+                with self._lock:
+                    if index is not self._chats or index.sources.get(app) is not source:
+                        return
+                    if self._locating == app:
+                        continue
+                    epoch = self._open_epoch
+                    pid, xid = source.identity
+                    if self._provider is None:
+                        from aggregate_accessibility import AccessibleChats
+                        self._provider = AccessibleChats()
+                    if xid and self._avatars is None:
+                        from aggregate_avatars import AvatarCache
+                        self._avatars = AvatarCache()
+                    avatars = self._avatars
+                try:
+                    read = self._provider.scan(app, pid)
+                except Exception:
+                    read = {"status": "unavailable"}
+                pictures = {}
+                if (avatars and index is self._chats and epoch == self._open_epoch
+                        and read.get("list_rect") and read.get("rows")):
+                    try:
+                        verifier = getattr(self._provider, "verify_avatars", None)
+                        def verify(rows):
+                            if index is not self._chats or epoch != self._open_epoch:
+                                return set()
+                            return verifier(app, pid, rows)
+                        pictures = avatars.augment(
+                            app, pid, xid, read["rows"], read.get("avatar_viewport") or read["list_rect"],
+                            verify=verify if callable(verifier) else None)
+                    except Exception:
+                        pass  # A missing thumbnail must not block navigation.
+                with self._lock:
+                    if index is not self._chats or epoch != self._open_epoch:
+                        return
+                    snapshot = self._windows.inspect()
+                    if (index.sources.get(app) is not source or identity(snapshot, app) != source.identity
+                            or (app != "qq" and app in snapshot.get("fixed", ()))):
+                        continue
+                    frame = snapshot.get("frames", {}).get(app)
+                    source.replace(app, read, frame, pictures)
+                    self._arrange(snapshot, passive=True)
+        except Exception:
+            # D-Bus or X11 can disappear on restart. Never log row content.
+            with self._lock:
+                if index is self._chats:
+                    for app, source in index.sources.items():
+                        source.replace(app, {"status": "unavailable"}, None, {})
+                    self._publish(**index.view("other"))
+        finally:
+            with self._lock:
+                self._scanning = False
+                if index is self._chats and self._next_scan:
+                    # Slow providers should spend more time idle than busy.
+                    # One scan is shared across browser tabs.
+                    elapsed = time.monotonic() - started
+                    self._next_scan = max(self._next_scan, time.monotonic() + min(1.8, elapsed * 1.5))
+            complete.set()
+
+    def _launch_target(self, snapshot, interacted_at):
+        # A launch click is a single delayed focus request. Do not take focus
+        # back if the user opened a dialog or kept working in the meantime.
+        if not self._launch_focus:
+            return None
+        app, previous, requested = self._launch_focus
+        if (app not in self._launching or time.monotonic() >= self._launching[app][1]
+                or snapshot.get("active_id", snapshot["active"]) != previous
+                or interacted_at > requested + 0.5):
+            self._launch_focus = None
+        elif app in snapshot["available"]:
+            self._launch_focus = None
+            return app
+        return None
+
+    def interaction(self, received_at):
+        self._interacted_at = max(self._interacted_at, received_at)
+
+    def status(self, *, refresh=False, interacted_at=0, covered=""):
+        complete = None
+        if refresh:
+            self.interaction(interacted_at)
+            self._last_poll = time.monotonic()
+            self._covered_by_rail = covered if covered in APPS else ""
+        if refresh and self._state["enabled"] and self._lock.acquire(blocking=False):
+            try:
+                if self._state["enabled"]:
+                    self._init_windows()
+                    snapshot = self._windows.inspect()
+                    target = self._launch_target(snapshot, interacted_at)
+                    self._arrange(snapshot, target, passive=target is None)
+                    self._schedule_pages(snapshot)
+                    complete = self._request_scan(snapshot)
+            except Exception:
+                # X11 may be restarting. Keep the exit control available and
+                # let the next notification poll retry without losing events.
+                self._last_layout_key = None
+            finally:
+                self._lock.release()
+        if complete:
+            # Include fast scans in the current pull rather than making the
+            # viewer wait an entire extra cycle. Never wait on a stalled app.
+            complete.wait(0.13)
+        return self._state
+
+    def desktop_focus(self, callback):
+        """Serialize legacy focus commands with entry and restoration."""
+        with self._lock:
+            if not self._state["enabled"]:
+                return callback()
+            return None
+
+    def active_app(self):
+        """On input, acknowledge alerts only for a confirmed main window."""
+        if not self._state["enabled"]:
+            return None
+        with self._lock:
+            if not self._state["enabled"]:
+                return None
+            try:
+                return self._windows.inspect()["active"]
+            except Exception:
+                return "other"
+
+    def _leave(self):
+        self._open_epoch += 1
+        self._covered_by_rail = ""
+        self._last_poll = 0
+        try:
+            if self._windows is not None:
+                self._windows.restore()
+        except Exception:
+            return "restore_failed"
+        self._last_layout_key = None
+        self._native, self._native_owner = "", None
+        self._chats = ChatIndex()
+        self._avatars = None
+        self._scan_ready = None
+        self._next_scan = 0
+        self._launch_focus = None
+        self._publish(enabled=False, active="other", available=[], launching=[], conversations=[], sources={},
+                      active_conversation="", native="", coverage={}, inset=0)
+        self._mark_active(False)
+        return ""
+
+    def _navigation_valid(self, app, source, initial, live=None):
+        pid, xid = source.identity
+        foreground = initial.get("active_id")
+        if live is None:
+            # Snapshot-only backends may not implement the X11 fast path.
+            if xid and foreground and callable(getattr(type(self._windows), "navigation_valid", None)):
+                return self._windows.navigation_valid(app, pid, xid, foreground) is True
+            live = self._windows.inspect()
+        return (identity(live, app) == source.identity and live["active"] == initial["active"]
+                and (not foreground or live.get("active_id") == foreground)
+                and app not in live.get("hidden", ()) and app not in live.get("fixed", ())
+                and not live.get("blocking") and not live.get("overlay"))
+
+    def _locate(self, snapshot, token, app, source, item):
+        # Explicit navigation. Never pass a historical slot to activate().
+        if self._locating:
+            return "interrupted"
+        if app in snapshot.get("hidden", ()):
+            snapshot = self._apply(snapshot, app, focus=True, left_inset=self._inset(snapshot),
+                                   native_width=source.width)
+            if snapshot["active"] != app or identity(snapshot, app) != source.identity:
+                return "focus_failed"
+            self._observe(snapshot)
+        epoch, index = self._open_epoch, self._chats
+        pid = source.identity[0]
+        target = signature(item)
+        order = tuple(source.catalog)
+        prior = self._page_job
+        handle = source.page.get("handle")
+        # A bounded collection may cover only a slice. Its offsets are not
+        # necessarily absolute row numbers when a larger set was declared.
+        quick = (self._fast_open and order and (source.coverage.get("total") or 0) <= len(order)
+                 and callable(getattr(self._pager, "seek", None)))
+        mounted = source.page.copy() if quick and not prior else None
+        self._locating = app
+        self._locating_id = token
+
+        def current():
+            return (self._open_epoch == epoch and self._chats is index and not self._native
+                    and index.sources.get(app) is source and self._state["enabled"])
+
+        def allowed():
+            return current() and self._navigation_valid(app, source, snapshot) and current()
+
+        def read():
+            if (prior and not prior[1].wait(1.6)) or not allowed():
+                return None
+            # _seek reads a fresh page and compares it against this snapshot
+            # before dispatch. Don't read the entire origin twice.
+            initial = mounted or self._pager.page(app, pid)
+            if not handle or initial.get("handle") != handle or not initial.get("rows"):
+                return None
+            if order:
+                if target not in order:
+                    return None
+                i = order.index(target)
+                head = fingerprint(app, initial["rows"][0])
+                if head not in order:
+                    return None
+                initial["direction"] = -1 if i < order.index(head) else 1
+                initial["neighbors"] = (order[i-1] if i else None,
+                                        order[i+1] if i+1 < len(order) else None)
+            return locate(self._pager, app, pid, initial, target, allowed, catalog=order if quick else ())
+
+        # Leave the session responsive during a multi-page search.
+        self._lock.release()
+        try:
+            page = read()
+        except Exception:
+            page = None
+        finally:
+            self._lock.acquire()
+            self._locating = None
+            self._locating_id = ""
+            self._next_scan = 0
+        if not current():
+            return "interrupted"
+        fresh = self._windows.inspect()
+        if not current() or not self._navigation_valid(app, source, snapshot, fresh):
+            return "interrupted"
+        if not page or page.get("handle") != handle:
+            return "locate_failed"
+        matching = [row for row in page["rows"] if fingerprint(app, row) == target]
+        if len(matching) != 1:
+            return "locate_failed"
+        source.replace(app, page, fresh.get("frames", {}).get(app), {})
+        live = source.rows.get(matching[0]["key"])
+        if not live or signature(live) != target or (order and live["id"] != token):
+            return "locate_failed"
+        self._observe(fresh)
+        return self._open(fresh, live["id"], self._pager)
+
+    def _open(self, snapshot, token, provider=None):
+        found = self._chats.lookup(token)
+        if not found:
+            return "conversation_gone"
+        app, source, key, item = found
+        pid, _ = source.identity
+        if snapshot.get("blocking") or snapshot.get("overlay"):
+            return "focus_failed"
+        fixed = app in snapshot.get("fixed", ())
+        if not pid or not self._provider:
+            return "not_ready"
+        if fixed:
+            # A real QQ session list in a fixed frame can still be clicked.
+            # Never seek, resize a sign-in window, or use an old slot here.
+            if (app != "qq" or not source.width or item.get("supplemental")
+                    or not source.page.get("handle") or not source.rows.get(key)):
+                return "not_ready"
+        if self._locating == app:
+            return "interrupted"
+        if not provider and (item.get("supplemental") or self._page_job and self._page_job[0] == app):
+            return self._locate(snapshot, token, app, source, item)
+        # Same-app homonyms cannot be disambiguated by text alone when
+        # accessibility nodes are recycled by a virtualized list.
+        duplicate = sum(c["title"] == item["title"] for c in source.rows.values()) > 1
+        # A viewport may silently reuse a path for a different homonym
+        # between a browser click and the next poll.
+        uncertain = fixed or provider is not None or source.recycled or source.coverage["kind"] != "reported"
+        _, position = source.ordinals.get(key, (None, None))
+        if duplicate and any(other["title"] == item["title"] and other["id"] != token
+                             and (other["preview"], other["time"]) == (item["preview"], item["time"])
+                             for other in source.rows.values()):
+            return "ambiguous"
+        self._open_epoch += 1
+        epoch = self._open_epoch
+        self._next_scan = 0
+        previous = snapshot["active"]
+        # In avatar-only mode the centre of a native chat row may be outside
+        # the desktop. Temporarily put that pane on-screen for hit testing.
+        navigation_width = max(self._inset(snapshot), source.width)
+
+        def matches(now):
+            return (now["active"] == app and identity(now, app) == source.identity
+                    and app not in now.get("hidden", ()) and (app in now.get("fixed", ())) == fixed
+                    and not now.get("overlay") and not now.get("blocking"))
+
+        def aligned(now):
+            frame = now.get("frames", {}).get(app)
+            edge = now.get("origin", 0) + navigation_width - source.width
+            return (frame and matches(now)
+                    and frame[0] == edge and frame[2] == now["width"] - navigation_width + source.width
+                    and frame[3] == now["height"])
+
+        live = snapshot if aligned(snapshot) else self._apply(
+            snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width)
+
+        def guard(row):
+            data = parse_row(app, row)
+            if not data or row.get("key") != key or data["title"] != item["title"]:
+                return False
+            if position and row.get("position") and row["position"] != position:
+                return False
+            if ((duplicate or uncertain)
+                    and (item["preview"], item["time"]) != (data["preview"][:320], data["time"])):
+                return False
+            return (epoch == self._open_epoch and self._chats.sources.get(app) is source
+                    and (matches(self._windows.inspect()) if fixed else self._navigation_valid(app, source, live))
+                    and epoch == self._open_epoch)
+
+        ok = False
+        try:
+            if matches(live):
+                ok = (provider or self._provider).activate(app, pid, key, guard)
+        finally:
+            live = self._windows.inspect()
+            ok = bool(ok and matches(live))
+            self._last_layout_key = None
+            if ok:
+                source.selected = token
+                if navigation_width == self._inset(live) and aligned(live):
+                    self._last_layout_key = self._layout_key(live, app, source.width)
+                    self._observe(live)
+                else:
+                    self._arrange(live, passive=True)
+            elif matches(live) and previous in live["available"] and previous != app:
+                self._arrange(live, previous)
+            else:
+                self._arrange(live, passive=True)
+        return "" if ok else "open_failed"
+
+    def _conversation(self, payload):
+        if not self._state["enabled"]:
+            return "not_enabled"
+        self._init_windows()
+        self._launch_focus = None
+        snapshot = self._windows.inspect()
+        if payload["action"] in ("native", "resume"):
+            return self._native_view(snapshot, payload.get("app") if payload["action"] == "native" else "")
+        if self._native and payload["action"] != "refresh":
+            return "not_ready"
+        self._observe(snapshot)
+        if payload["action"] == "open":
+            return self._open(snapshot, payload["id"])
+        if payload["action"] == "refresh":
+            if self._avatars is not None:
+                self._avatars.invalidate()
+            self._request_scan(snapshot, force=True)
+            return ""
+        self._expanded = payload["expanded"]
+        return self._arrange(snapshot, passive=True)
+
+    def _native_view(self, snapshot, app):
+        """Uncover both native panes without ending the desktop transaction."""
+        if app and app not in snapshot["available"]:
+            return "window_unavailable"
+        if app and (snapshot.get("blocking") or snapshot.get("overlay")):
+            return "focus_failed"
+        previous = self._native, self._native_owner
+        self._open_epoch += 1
+        self._next_scan = 0
+        self._last_layout_key = None
+        try:
+            if app:
+                # Focus first. A passive poll cannot silently switch the
+                # window away from a file chooser or a call to make room.
+                owner = identity(snapshot, app)
+                live = self._apply(snapshot, app, focus=True, left_inset=0, native_width=0)
+                if live["active"] != app or identity(live, app) != owner:
+                    self._arrange(live, passive=True)
+                    return "focus_failed"
+                self._native, self._native_owner = app, owner
+                self._observe(live)
+            else:
+                self._native, self._native_owner = "", None
+                self._arrange(snapshot, passive=True)
+            return ""
+        except Exception:
+            self._native, self._native_owner = previous
+            self._last_layout_key = None
+            raise
+
+    def _change(self, action, app):
+        self._launch_focus = None
+        enabled = self._state["enabled"]
+        if action == "leave":
+            return self._leave() if enabled else ""
+        if not enabled and action != "enter":
+            return "not_enabled"
+        if self._native and action in ("focus", "launch") and app != self._native:
+            return "not_ready"
+
+        try:
+            self._init_windows()
+            snapshot = self._windows.inspect()
+        except Exception:
+            return "x11_unavailable"
+
+        if action in ("focus", "launch") and app not in snapshot["available"]:
+            self._observe(snapshot)
+            if action == "focus":
+                return "window_unavailable"
+            if app not in self._launching:
+                try:
+                    child = start_app(app)
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    return "launch_failed"
+                if child is None:
+                    return "already_running"
+                self._launching[app] = (child, time.monotonic() + 30)
+                self._publish(launching=list(self._launching))
+            self._launch_focus = (app, snapshot.get("active_id", snapshot["active"]), time.time())
+            return ""
+
+        try:
+            if not enabled:
+                self._mark_active(True)
+            error = self._arrange(snapshot, app if app in snapshot["available"] else None)
+            self._request_scan(snapshot, force=True)
+            return error
+        except Exception:
+            self._last_layout_key = None
+            if not enabled:
+                # A failed first layout may already have moved one of the two
+                # windows. If rollback also fails, leave the exit button usable.
+                if self._leave():
+                    self._observe(snapshot)
+                    return "restore_failed"
+            return "layout_failed"
+
+    def command(self, payload):
+        with self._lock:
+            action = payload.get("action")
+            app = payload.get("app")
+            if ("layout" in payload or (app is not None and app not in APPS)
+                    or (action in ("focus", "launch", "native") and app not in APPS)
+                    or (action in ("open", "cancel_open") and not isinstance(payload.get("id"), str))
+                    or (action == "sidebar" and not isinstance(payload.get("expanded"), bool))):
+                error = "invalid_request"
+            elif action == "cancel_open":
+                if self._locating and payload["id"] == self._locating_id:
+                    self._open_epoch += 1
+                error = ""
+            elif action in ("refresh", "open", "sidebar", "native", "resume"):
+                if action in ("open", "sidebar"):
+                    self._open_epoch += 1
+                try:
+                    error = self._conversation(payload)
+                except Exception:
+                    self._last_layout_key = None
+                    error = "layout_failed"
+            elif action in ("enter", "leave", "focus", "launch"):
+                if action != "leave":
+                    self._open_epoch += 1
+                error = self._change(action, app)
+                if not error and action in ("enter", "leave"):
+                    self._save_mode()
+            else:
+                error = "invalid_request"
+            response = {"ok": not error, "aggregate": self._state, "error": error}
+            first = self._scan_ready if not error and action in ("enter", "refresh") else None
+        # Let the first paint include both sources on responsive desktops.
+        # Release the session lock first so the reader can publish its result.
+        if first and first.wait(0.19):
+            response["aggregate"] = self._state
+        return response

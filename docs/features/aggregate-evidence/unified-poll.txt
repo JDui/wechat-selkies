@@ -1,0 +1,1 @@
+PASS /pull sends aggregate_revision during unchanged responses; visible aggregate schedules 600 ms midpoint; exiting skips pending midpoint and keeps 1200 ms desktop interval.

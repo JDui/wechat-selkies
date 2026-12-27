@@ -21,13 +21,13 @@ if ! is_true "${SELKIES_LOCAL_LINK_OPEN:-true}"; then
     exec "$REAL_XDG_OPEN" "$@"
 fi
 
-log_local_link_event "xdg-open invoked: $*"
+log_local_link_event "xdg-open invoked"
 
 if bridge_local_link "$TARGET" "xdg-open"; then
-    log_local_link_event "xdg-open bridged: $TARGET"
+    log_local_link_event "xdg-open bridged"
     exit 0
 fi
 
-log_local_link_event "xdg-open fallback: $TARGET"
+log_local_link_event "xdg-open fallback"
 
 exec "$REAL_XDG_OPEN" "$@"

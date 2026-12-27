@@ -109,6 +109,22 @@ async function checkPoller(names, start, trigger) {
   await settle();
 }
 
+async function checkAvatarRevisionOptIn() {
+  const { context, requests, intervals } = harness(["startNotificationEventPoller"]);
+  const aggregate = context.window.selkiesAggregate = { enabled: true, revision: 41 };
+  context.startNotificationEventPoller();
+  assert(requests[0].url.includes("aggregate_revision=41"));
+  assert.strictEqual(requests[0].options.headers["X-Selkies-Avatar-Revision"], "41");
+  requests[0].respond({ ok: true, events: [], latest_id: 0 });
+  await settle();
+  aggregate.revision = -1;
+  intervals[0]();
+  assert(!requests[1].url.includes("aggregate_revision="));
+  assert.strictEqual(requests[1].options.headers["X-Selkies-Avatar-Revision"], undefined);
+  requests[1].respond(null);
+  await settle();
+}
+
 async function checkActivity(name) {
   const { context, requests } = harness([name]);
   context[name](true);
@@ -126,8 +142,35 @@ async function checkActivity(name) {
   assert.strictEqual(requests.length, 2, "retain the existing 900 ms activity throttle");
 }
 
+function checkMailHandoff() {
+  const { context } = harness(["sanitizeLocalLinkUrl", "isPrivateQQLink", "applyLocalLinkEvents"]);
+  context.window.location = { href: "https://desktop.example.org/" };
+  const prompts = [], links = [], notifications = [];
+  Object.assign(context, {
+    URL, NOTIFICATION_MERGE_WINDOW_MS: 1000,
+    showLocalLinkPrompt: event => prompts.push(event.url),
+    addLocalLinkHistoryEntry: event => links.push(event.url),
+    recordNotificationCenterEvent: event => notifications.push(event.url)
+  });
+  const targets = [
+    "https://mail.qq.com/cgi-bin/login?ticket=fixture",
+    "https://wx.mail.qq.com/inbox#fixture",
+    "https://xui.ptlogin2.qq.com/login?ticket=fixture",
+    "https://graph.qq.com/oauth2.0/authorize?state=fixture",
+    "https://mail.qq.com.example.org/ordinary",
+    "https://example.org/?ref=mail.qq.com"
+  ];
+  context.applyLocalLinkEvents(targets.map((url, index) => ({ id: index + 1, url })));
+  assert.deepStrictEqual(prompts, targets, "native handoff must retain the original destination for confirmation");
+  assert.deepStrictEqual(links, targets.slice(4), "private QQ links must not be saved in link history");
+  assert.deepStrictEqual(notifications, links, "notification history must follow the same rule");
+  assert.strictEqual(context.localLinkCursor, targets.length);
+}
+
 (async () => {
+  checkMailHandoff();
   await checkPoller(["startNotificationEventPoller"], "startNotificationEventPoller", state => state.intervals[0]());
+  await checkAvatarRevisionOptIn();
   await checkPoller(["pollLocalLinkEvents", "startLocalLinkEventPoller"], "startLocalLinkEventPoller", state => {
     state.intervals[0]();
     state.listeners.focus();

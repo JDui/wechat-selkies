@@ -1,0 +1,920 @@
+{
+  "environment": {
+    "viewport": "1440×900",
+    "image": "wechat-selkies:2.11-focus",
+    "matchedUsing": "Native X11 window ID, class and PID"
+  },
+  "actions": [
+    {
+      "action": "enter",
+      "request": {
+        "action": "enter"
+      },
+      "ms": 479,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [],
+          "active_conversation": "",
+          "expanded": false,
+          "inset": 0.06111111111111111,
+          "revision": 1798361047244
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "sidebar",
+      "request": {
+        "action": "sidebar",
+        "expanded": true
+      },
+      "ms": 389,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [],
+          "active_conversation": "",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047245
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "focus",
+      "request": {
+        "action": "focus",
+        "app": "wechat"
+      },
+      "ms": 219,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [],
+          "active_conversation": "",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047245
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "bind",
+      "request": {
+        "action": "bind"
+      },
+      "ms": 177,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "8AOLb7FFKVR3z85LrXilwgdS",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047247
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "focus",
+      "request": {
+        "action": "focus",
+        "app": "qq"
+      },
+      "ms": 386,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047248
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "bind",
+      "request": {
+        "action": "bind"
+      },
+      "ms": 175,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            }
+          ],
+          "active_conversation": "DfzBlRKh3LFEhPqPS4XU2y3q",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047250
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "focus",
+      "request": {
+        "action": "focus",
+        "app": "wechat"
+      },
+      "ms": 426,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            }
+          ],
+          "active_conversation": "",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047251
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "bind",
+      "request": {
+        "action": "bind"
+      },
+      "ms": 370,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            }
+          ],
+          "active_conversation": "cWPRwBEa4OWwvbAN0GQ4irzh",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047253
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "focus",
+      "request": {
+        "action": "focus",
+        "app": "qq"
+      },
+      "ms": 400,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            }
+          ],
+          "active_conversation": "",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047254
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "bind",
+      "request": {
+        "action": "bind"
+      },
+      "ms": 135,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "w4EHVId_7b7c5JD9_5_77FJZ",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047256
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "open",
+      "request": {
+        "action": "open",
+        "id": "8AOLb7FFKVR3z85LrXilwgdS"
+      },
+      "ms": 343,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "8AOLb7FFKVR3z85LrXilwgdS",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047257
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "open",
+      "request": {
+        "action": "open",
+        "id": "w4EHVId_7b7c5JD9_5_77FJZ"
+      },
+      "ms": 345,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "w4EHVId_7b7c5JD9_5_77FJZ",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047258
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "sidebar",
+      "request": {
+        "action": "sidebar",
+        "expanded": false
+      },
+      "ms": 247,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "w4EHVId_7b7c5JD9_5_77FJZ",
+          "expanded": false,
+          "inset": 0.06111111111111111,
+          "revision": 1798361047259
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "open",
+      "request": {
+        "action": "open",
+        "id": "cWPRwBEa4OWwvbAN0GQ4irzh"
+      },
+      "ms": 316,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "cWPRwBEa4OWwvbAN0GQ4irzh",
+          "expanded": false,
+          "inset": 0.06111111111111111,
+          "revision": 1798361047260
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "sidebar",
+      "request": {
+        "action": "sidebar",
+        "expanded": true
+      },
+      "ms": 248,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "cWPRwBEa4OWwvbAN0GQ4irzh",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047261
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "open",
+      "request": {
+        "action": "open",
+        "id": "w4EHVId_7b7c5JD9_5_77FJZ"
+      },
+      "ms": 204,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "w4EHVId_7b7c5JD9_5_77FJZ",
+          "expanded": true,
+          "inset": 0.15,
+          "revision": 1798361047262
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "sidebar",
+      "request": {
+        "action": "sidebar",
+        "expanded": false
+      },
+      "ms": 220,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "w4EHVId_7b7c5JD9_5_77FJZ",
+          "expanded": false,
+          "inset": 0.06111111111111111,
+          "revision": 1798361047263
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "focus",
+      "request": {
+        "action": "focus",
+        "app": "qq"
+      },
+      "ms": 121,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "id": "8AOLb7FFKVR3z85LrXilwgdS",
+              "app": "wechat",
+              "title": "陈见山"
+            },
+            {
+              "id": "DfzBlRKh3LFEhPqPS4XU2y3q",
+              "app": "qq",
+              "title": "音轨工作台"
+            },
+            {
+              "id": "cWPRwBEa4OWwvbAN0GQ4irzh",
+              "app": "wechat",
+              "title": "月湾展映筹备组"
+            },
+            {
+              "id": "w4EHVId_7b7c5JD9_5_77FJZ",
+              "app": "qq",
+              "title": "陈见山"
+            }
+          ],
+          "active_conversation": "",
+          "expanded": false,
+          "inset": 0.06111111111111111,
+          "revision": 1798361047264
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "leave",
+      "request": {
+        "action": "leave"
+      },
+      "ms": 269,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": false,
+          "active": "other",
+          "available": [],
+          "launching": [],
+          "conversations": [],
+          "active_conversation": "",
+          "expanded": false,
+          "inset": 0,
+          "revision": 1798361047265
+        },
+        "error": ""
+      }
+    }
+  ],
+  "checks": [
+    {
+      "initialRailWidth": 88
+    },
+    {
+      "bind": {
+        "platform": "wechat",
+        "title": "陈见山",
+        "fixture": {
+          "event": "x11_window",
+          "platform": "wechat",
+          "title": "陈见山",
+          "window": "0x1000362",
+          "pid": 579
+        },
+        "beforeBind": "id=0x1000362\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"é\\302\\231\\302\\210è§\\302\\201å±±\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778082\nX=0\nY=46\nWIDTH=1440\nHEIGHT=877\nSCREEN=0",
+        "afterBind": "id=0x1000362\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"é\\302\\231\\302\\210è§\\302\\201å±±\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778082\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0"
+      }
+    },
+    {
+      "bind": {
+        "platform": "qq",
+        "title": "音轨工作台",
+        "fixture": {
+          "event": "x11_window",
+          "platform": "qq",
+          "title": "音轨工作台",
+          "window": "0x6003f9",
+          "pid": 512
+        },
+        "beforeBind": "id=0x6003f9\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"é\\302\\237³è½¨å·¥ä½\\302\\234å\\302\\217°\"\n_NET_WM_PID(CARDINAL) = 512\nWINDOW=6292473\nX=0\nY=46\nWIDTH=1440\nHEIGHT=877\nSCREEN=0",
+        "afterBind": "id=0x6003f9\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"é\\302\\237³è½¨å·¥ä½\\302\\234å\\302\\217°\"\n_NET_WM_PID(CARDINAL) = 512\nWINDOW=6292473\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0"
+      }
+    },
+    {
+      "bind": {
+        "platform": "wechat",
+        "title": "月湾展映筹备组",
+        "fixture": {
+          "event": "x11_window",
+          "platform": "wechat",
+          "title": "月湾展映筹备组",
+          "window": "0x100051d",
+          "pid": 579
+        },
+        "beforeBind": "id=0x100051d\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"æ\\302\\234\\302\\210æ¹¾å±\\302\\225æ\\302\\230 ç­¹å¤\\302\\207ç»\\302\\204\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778525\nX=0\nY=46\nWIDTH=1440\nHEIGHT=877\nSCREEN=0",
+        "afterBind": "id=0x100051d\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"æ\\302\\234\\302\\210æ¹¾å±\\302\\225æ\\302\\230 ç­¹å¤\\302\\207ç»\\302\\204\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778525\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0"
+      }
+    },
+    {
+      "bind": {
+        "platform": "qq",
+        "title": "陈见山",
+        "fixture": {
+          "event": "x11_window",
+          "platform": "qq",
+          "title": "陈见山",
+          "window": "0x6005b5",
+          "pid": 512
+        },
+        "beforeBind": "id=0x6005b5\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"é\\302\\231\\302\\210è§\\302\\201å±±\"\n_NET_WM_PID(CARDINAL) = 512\nWINDOW=6292917\nX=0\nY=46\nWIDTH=1440\nHEIGHT=877\nSCREEN=0",
+        "afterBind": "id=0x6005b5\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"é\\302\\231\\302\\210è§\\302\\201å±±\"\n_NET_WM_PID(CARDINAL) = 512\nWINDOW=6292917\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0"
+      }
+    },
+    {
+      "sameTitleRoutesToSeparateWindows": {
+        "wechat": "id=0x1000362\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"é\\302\\231\\302\\210è§\\302\\201å±±\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778082\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0",
+        "qq": "id=0x6005b5\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"é\\302\\231\\302\\210è§\\302\\201å±±\"\n_NET_WM_PID(CARDINAL) = 512\nWINDOW=6292917\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0"
+      }
+    },
+    {
+      "compact": 88,
+      "expanded": 216,
+      "compactFocus": "id=0x100051d\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"æ\\302\\234\\302\\210æ¹¾å±\\302\\225æ\\302\\230 ç­¹å¤\\302\\207ç»\\302\\204\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778525\nX=88\nY=0\nWIDTH=1352\nHEIGHT=900\nSCREEN=0",
+      "expandedFocus": "id=0x100051d\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"æ\\302\\234\\302\\210æ¹¾å±\\302\\225æ\\302\\230 ç­¹å¤\\302\\207ç»\\302\\204\"\n_NET_WM_PID(CARDINAL) = 579\nWINDOW=16778525\nX=216\nY=0\nWIDTH=1224\nHEIGHT=900\nSCREEN=0"
+    },
+    {
+      "qqMain": "id=0x600008\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"QQ\"\n_NET_WM_PID(CARDINAL) = 512\nWINDOW=6291464\nX=88\nY=0\nWIDTH=1352\nHEIGHT=900\nSCREEN=0"
+    },
+    {
+      "desktopReturned": true,
+      "aggregate": false
+    }
+  ],
+  "browserErrors": [],
+  "sockets": [
+    "/websockets"
+  ],
+  "streamStart": {
+    "dropActive": false,
+    "stallActive": false,
+    "dropReason": null,
+    "stallReason": null,
+    "displayId": "primary",
+    "role": "controller",
+    "connected": true,
+    "suspended": false,
+    "hidden": false,
+    "stalledForMs": 0,
+    "measurement": "application_video_progress",
+    "displays": [
+      {
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "active": true,
+        "pendingFrames": 0,
+        "stalledForMs": 0,
+        "packetsReceived": 7,
+        "framesRendered": 3,
+        "dropCount": 0,
+        "stallCount": 0,
+        "dropReasons": {},
+        "stallReasons": {},
+        "lastPacketAt": 5186,
+        "lastRenderAt": 5205.800000011921,
+        "graceRemainingMs": 1005.1999999880791
+      }
+    ]
+  },
+  "streamEnd": {
+    "dropActive": false,
+    "stallActive": false,
+    "dropReason": null,
+    "stallReason": null,
+    "displayId": "primary",
+    "role": "controller",
+    "connected": true,
+    "suspended": false,
+    "hidden": false,
+    "stalledForMs": 0,
+    "measurement": "application_video_progress",
+    "displays": [
+      {
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "active": true,
+        "pendingFrames": 0,
+        "stalledForMs": 0,
+        "packetsReceived": 1340,
+        "framesRendered": 1073,
+        "dropCount": 0,
+        "stallCount": 0,
+        "dropReasons": {},
+        "stallReasons": {},
+        "lastPacketAt": 49609,
+        "lastRenderAt": 49613.200000047684,
+        "graceRemainingMs": 0
+      }
+    ]
+  }
+}

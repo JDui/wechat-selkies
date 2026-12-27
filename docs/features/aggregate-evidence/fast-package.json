@@ -1,0 +1,54 @@
+{
+  "archive": "final/release-2.12/wechat-selkies-2.12-amd.tar",
+  "image": {
+    "release": "2.12",
+    "tag": "wechat-selkies:2.12",
+    "os": "linux",
+    "architecture": "amd64",
+    "entrypoint": [
+      "/init"
+    ],
+    "fast_open_default": true,
+    "base_layer_not_opened": true,
+    "upload_chunk_size_bytes": 524288,
+    "matched_workspace_files": {
+      "usr/share/selkies/selkies-dashboard/uploader/index.html": 41,
+      "usr/share/selkies/selkies-dashboard/uploader/upload-worker.js": 41,
+      "usr/share/selkies/selkies-dashboard/uploader/uploader.js": 41,
+      "usr/share/selkies/selkies-dashboard/src/selkies-aggregate.css": 40,
+      "usr/share/selkies/selkies-dashboard/src/selkies-aggregate.js": 40,
+      "usr/share/selkies/selkies-dashboard/src/selkies-runtime-overrides.js": 40,
+      "usr/share/selkies/selkies-dashboard/src/selkies-uploader-bridge.js": 40,
+      "usr/share/selkies/selkies-dashboard/index.html": 39,
+      "scripts/aggregate_accessibility.py": 38,
+      "scripts/aggregate_avatars.py": 38,
+      "scripts/aggregate_index.py": 38,
+      "scripts/aggregate_labels.py": 38,
+      "scripts/aggregate_paging.py": 38,
+      "scripts/aggregate_qt_seek.py": 38,
+      "scripts/aggregate_session.py": 38,
+      "scripts/aggregate_web_seek.py": 38,
+      "scripts/aggregate_windows.py": 38,
+      "scripts/notification_bridge.py": 38,
+      "usr/share/selkies/selkies-dashboard/src/selkies-dock-download.js": 22
+    }
+  },
+  "compose": {
+    "config_q_exit": 0,
+    "services": [
+      {
+        "name": "wechat-selkies",
+        "image": "wechat-selkies:2.12",
+        "pull_policy": "never",
+        "build": false
+      },
+      {
+        "name": "axisnsbox-discovery",
+        "image": "wechat-selkies:2.12",
+        "pull_policy": "never",
+        "build": false
+      }
+    ],
+    "upload_chunk_size_bytes": 524288
+  }
+}

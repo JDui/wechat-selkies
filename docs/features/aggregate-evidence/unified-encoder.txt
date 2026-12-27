@@ -1,0 +1,2 @@
+[X11] Encoder: software H264 (x264) 4:2:0 8-bit, 4 threads.
+[X11] Stream settings active -> Res: 1440x900 | FPS: 30.0 | Encoder: CPU (x264) | Mode: H264 | CRF: 30 | Colorspace: I420 (Limited Range) | Damage Thresh: 10f | Damage Dur: 20f

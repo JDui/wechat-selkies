@@ -1,0 +1,327 @@
+{
+  "image": "wechat-selkies:2.12",
+  "synthetic": true,
+  "time": "AggregateSession.command(open), ms",
+  "cases": [
+    {
+      "mode": "explicit",
+      "known_count": 150,
+      "elapsed_ms": 6032,
+      "complete": true,
+      "failures": [],
+      "click_timing": {
+        "samples": 12,
+        "p50_ms": 226.938,
+        "p95_ms": 315.287,
+        "max_ms": 315.287
+      },
+      "versions": {
+        "electron": "40.0.0",
+        "chromium": "144.0.7559.60"
+      },
+      "before_click": {
+        "first": "QC-001",
+        "last": "QC-012",
+        "scrollTop": 0,
+        "selected": 3,
+        "clicks": [],
+        "otherScrollTop": 120,
+        "documentScrollTop": 0,
+        "known_rows": 150
+      },
+      "background_focus_events": 0,
+      "restores": [
+        {
+          "method": "ScrollToPoint",
+          "result": true
+        }
+      ],
+      "commands": [
+        {
+          "requested": 140,
+          "action_ms": 283.953,
+          "before_visible": [
+            "QC-001",
+            "QC-012"
+          ],
+          "click_delta": [
+            140
+          ],
+          "selected_id": 140,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 2.854,
+          "native_selected": 140,
+          "origin_and_destination_page_reads_ms": [
+            27.38,
+            26.479
+          ]
+        },
+        {
+          "requested": 143,
+          "action_ms": 92.672,
+          "before_visible": [
+            "QC-134",
+            "QC-145"
+          ],
+          "click_delta": [
+            143
+          ],
+          "selected_id": 143,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 3.36,
+          "native_selected": 143,
+          "origin_and_destination_page_reads_ms": []
+        },
+        {
+          "requested": 5,
+          "action_ms": 263.642,
+          "before_visible": [
+            "QC-134",
+            "QC-145"
+          ],
+          "click_delta": [
+            5
+          ],
+          "selected_id": 5,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 68.601,
+          "native_selected": 5,
+          "origin_and_destination_page_reads_ms": [
+            38.798,
+            34.349
+          ]
+        },
+        {
+          "requested": 7,
+          "action_ms": 103.078,
+          "before_visible": [
+            "QC-001",
+            "QC-012"
+          ],
+          "click_delta": [
+            7
+          ],
+          "selected_id": 7,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 2.648,
+          "native_selected": 7,
+          "origin_and_destination_page_reads_ms": []
+        },
+        {
+          "requested": 150,
+          "action_ms": 221.393,
+          "before_visible": [
+            "QC-001",
+            "QC-012"
+          ],
+          "click_delta": [
+            150
+          ],
+          "selected_id": 150,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 135.003,
+          "native_selected": 150,
+          "origin_and_destination_page_reads_ms": [
+            29.816,
+            31.058
+          ]
+        },
+        {
+          "requested": 135,
+          "action_ms": 315.287,
+          "before_visible": [
+            "QC-139",
+            "QC-150"
+          ],
+          "click_delta": [
+            135
+          ],
+          "selected_id": 135,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 37.474,
+          "native_selected": 135,
+          "origin_and_destination_page_reads_ms": [
+            54.721,
+            33.783
+          ]
+        },
+        {
+          "requested": 2,
+          "action_ms": 261.171,
+          "before_visible": [
+            "QC-129",
+            "QC-140"
+          ],
+          "click_delta": [
+            2
+          ],
+          "selected_id": 2,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 69.605,
+          "native_selected": 2,
+          "origin_and_destination_page_reads_ms": [
+            30.517,
+            32.637
+          ]
+        },
+        {
+          "requested": 12,
+          "action_ms": 90.41,
+          "before_visible": [
+            "QC-001",
+            "QC-012"
+          ],
+          "click_delta": [
+            12
+          ],
+          "selected_id": 12,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 35.87,
+          "native_selected": 12,
+          "origin_and_destination_page_reads_ms": []
+        },
+        {
+          "requested": 128,
+          "action_ms": 313.054,
+          "before_visible": [
+            "QC-001",
+            "QC-012"
+          ],
+          "click_delta": [
+            128
+          ],
+          "selected_id": 128,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 35.241,
+          "native_selected": 128,
+          "origin_and_destination_page_reads_ms": [
+            28.798,
+            24.528,
+            64.051
+          ]
+        },
+        {
+          "requested": 130,
+          "action_ms": 61.261,
+          "before_visible": [
+            "QC-122",
+            "QC-133"
+          ],
+          "click_delta": [
+            130
+          ],
+          "selected_id": 130,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 35.139,
+          "native_selected": 130,
+          "origin_and_destination_page_reads_ms": []
+        },
+        {
+          "requested": 20,
+          "action_ms": 242.447,
+          "before_visible": [
+            "QC-122",
+            "QC-133"
+          ],
+          "click_delta": [
+            20
+          ],
+          "selected_id": 20,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 2.32,
+          "native_selected": 20,
+          "origin_and_destination_page_reads_ms": [
+            26.956,
+            31.532
+          ]
+        },
+        {
+          "requested": 139,
+          "action_ms": 226.938,
+          "before_visible": [
+            "QC-014",
+            "QC-025"
+          ],
+          "click_delta": [
+            139
+          ],
+          "selected_id": 139,
+          "ok": true,
+          "error": "",
+          "native_event_wait_ms": 2.6,
+          "native_selected": 139,
+          "origin_and_destination_page_reads_ms": [
+            25.226,
+            26.626
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "implicit",
+      "known_count": 150,
+      "elapsed_ms": 12174,
+      "complete": true,
+      "failures": [],
+      "click_timing": {
+        "samples": 1,
+        "p50_ms": 444.396,
+        "p95_ms": 444.396,
+        "max_ms": 444.396
+      },
+      "versions": {
+        "electron": "40.0.0",
+        "chromium": "144.0.7559.60"
+      },
+      "before_click": {
+        "first": "QC-001",
+        "last": "QC-012",
+        "scrollTop": 0,
+        "selected": 3,
+        "clicks": [],
+        "otherScrollTop": 120,
+        "documentScrollTop": 0,
+        "known_rows": 150
+      },
+      "background_focus_events": 0,
+      "restores": [
+        {
+          "method": "ScrollToPoint",
+          "result": true
+        }
+      ],
+      "commands": [
+        {
+          "requested": 140,
+          "action_ms": 444.396,
+          "before_visible": [
+            "QC-001",
+            "QC-012"
+          ],
+          "click_delta": [
+            140
+          ],
+          "selected_id": 140,
+          "ok": true,
+          "error": "",
+          "native_selected": 140,
+          "origin_and_destination_page_reads_ms": [
+            46.144,
+            46.453
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{"step": "original max width and geometry", "target": [-170, 0, 1610, 900], "client": [0, 23, 1440, 877], "frame": [0, 0, 1440, 900], "matches_target": false, "states": ["_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT"], "max_width": 1440}
+{"step": "expanded rail", "target": [-170, 0, 1610, 900], "client": [42, 0, 1398, 900], "frame": [42, 0, 1398, 900], "matches_target": false, "states": [], "max_width": 1440}
+{"step": "collapsed rail from production apply", "target": [-170, 0, 1610, 900], "client": [-170, 0, 1610, 900], "frame": [-170, 0, 1610, 900], "matches_target": true, "states": [], "max_width": 1610, "immediate": [-170, 0, 1610, 900]}
+{"step": "production restore", "target": [-170, 0, 1610, 900], "client": [0, 23, 1440, 877], "frame": [0, 0, 1440, 900], "matches_target": false, "states": ["_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT"], "max_width": 1440, "original": [0, 23, 1440, 877], "active": "wechat"}

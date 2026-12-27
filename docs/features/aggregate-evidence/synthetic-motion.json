@@ -1,0 +1,253 @@
+{
+  "checks": [
+    "Real browser decoded stream, aggregate mode entered, mail link present",
+    {
+      "focused": "wechat",
+      "x11": "WM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(COMPOUND_TEXT) = \"微信\"",
+      "stream": {
+        "dropActive": false,
+        "stallActive": false,
+        "dropReason": null,
+        "stallReason": null,
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "suspended": false,
+        "hidden": false,
+        "stalledForMs": 0.30000001192092896,
+        "measurement": "application_video_progress",
+        "displays": [
+          {
+            "displayId": "primary",
+            "role": "controller",
+            "connected": true,
+            "active": true,
+            "pendingFrames": 1,
+            "stalledForMs": 0.30000001192092896,
+            "packetsReceived": 199,
+            "framesRendered": 141,
+            "dropCount": 0,
+            "stallCount": 0,
+            "dropReasons": {},
+            "stallReasons": {},
+            "lastPacketAt": 10146,
+            "lastRenderAt": 10118.200000047684,
+            "graceRemainingMs": 0
+          }
+        ]
+      }
+    },
+    {
+      "focused": "qq",
+      "x11": "WM_CLASS(STRING) = \"qq\", \"QQ\"\nWM_NAME(UTF8_STRING) = \"QQ\"",
+      "stream": {
+        "dropActive": false,
+        "stallActive": false,
+        "dropReason": null,
+        "stallReason": null,
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "suspended": false,
+        "hidden": false,
+        "stalledForMs": 0,
+        "measurement": "application_video_progress",
+        "displays": [
+          {
+            "displayId": "primary",
+            "role": "controller",
+            "connected": true,
+            "active": true,
+            "pendingFrames": 0,
+            "stalledForMs": 0,
+            "packetsReceived": 319,
+            "framesRendered": 248,
+            "dropCount": 0,
+            "stallCount": 0,
+            "dropReasons": {},
+            "stallReasons": {},
+            "lastPacketAt": 14183.600000023842,
+            "lastRenderAt": 14194.600000023842,
+            "graceRemainingMs": 0
+          }
+        ]
+      }
+    },
+    "Remote xdg-open presented local confirmation without following it",
+    "7-second synthetic X11 animation presented as moving video in browser",
+    "Rail folds and restores. Leaving returns server and UI to desktop mode."
+  ],
+  "errors": [],
+  "sockets": [
+    "ws://loopback/websockets"
+  ],
+  "aggregate": [
+    {
+      "action": "enter",
+      "elapsedMs": 145,
+      "status": 200,
+      "ok": true,
+      "aggregate": {
+        "enabled": true,
+        "active": "qq",
+        "available": [
+          "wechat",
+          "qq"
+        ],
+        "launching": [],
+        "revision": 1798359920615
+      },
+      "error": ""
+    },
+    {
+      "action": "focus",
+      "elapsedMs": 114,
+      "status": 200,
+      "ok": true,
+      "aggregate": {
+        "enabled": true,
+        "active": "wechat",
+        "available": [
+          "wechat",
+          "qq"
+        ],
+        "launching": [],
+        "revision": 1798359920616
+      },
+      "error": ""
+    },
+    {
+      "action": "focus",
+      "elapsedMs": 72,
+      "status": 200,
+      "ok": true,
+      "aggregate": {
+        "enabled": true,
+        "active": "qq",
+        "available": [
+          "wechat",
+          "qq"
+        ],
+        "launching": [],
+        "revision": 1798359920617
+      },
+      "error": ""
+    },
+    {
+      "action": "focus",
+      "elapsedMs": 199,
+      "status": 200,
+      "ok": true,
+      "aggregate": {
+        "enabled": true,
+        "active": "wechat",
+        "available": [
+          "wechat",
+          "qq"
+        ],
+        "launching": [],
+        "revision": 1798359920618
+      },
+      "error": ""
+    },
+    {
+      "action": "leave",
+      "elapsedMs": 115,
+      "status": 200,
+      "ok": true,
+      "aggregate": {
+        "enabled": false,
+        "active": "other",
+        "available": [],
+        "launching": [],
+        "revision": 1798359920619
+      },
+      "error": ""
+    }
+  ],
+  "initialStream": {
+    "dropActive": false,
+    "stallActive": false,
+    "dropReason": null,
+    "stallReason": null,
+    "displayId": "primary",
+    "role": "controller",
+    "connected": true,
+    "suspended": false,
+    "hidden": false,
+    "stalledForMs": 0,
+    "measurement": "application_video_progress",
+    "displays": [
+      {
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "active": true,
+        "pendingFrames": 1,
+        "stalledForMs": 0,
+        "packetsReceived": 6,
+        "framesRendered": 2,
+        "dropCount": 0,
+        "stallCount": 0,
+        "dropReasons": {},
+        "stallReasons": {},
+        "lastPacketAt": 3755.7000000476837,
+        "lastRenderAt": 3760.300000011921,
+        "graceRemainingMs": 2253.600000023842
+      }
+    ]
+  },
+  "linkBridge": {
+    "stdout": "",
+    "stderr": "",
+    "buttons": [
+      "X",
+      "打开链接",
+      "复制链接",
+      "稍后处理"
+    ]
+  },
+  "media": {
+    "x11": "WM_CLASS(STRING) = \"wechat\", \"Wechat\"\nWM_NAME(STRING) = \"WeChat\"",
+    "fixture": "fixture_ready\nplayback_started\nfinished elapsed=7.000s source_frames=240",
+    "startedBy": "Browser pointer down and up",
+    "sampled": [
+      {
+        "elapsedMs": 2086,
+        "framesRendered": 437,
+        "packetsReceived": 530
+      },
+      {
+        "elapsedMs": 3030,
+        "framesRendered": 467,
+        "packetsReceived": 560
+      },
+      {
+        "elapsedMs": 3974,
+        "framesRendered": 495,
+        "packetsReceived": 588
+      },
+      {
+        "elapsedMs": 4996,
+        "framesRendered": 524,
+        "packetsReceived": 619
+      },
+      {
+        "elapsedMs": 5959,
+        "framesRendered": 541,
+        "packetsReceived": 648
+      },
+      {
+        "elapsedMs": 6929,
+        "framesRendered": 567,
+        "packetsReceived": 677
+      }
+    ],
+    "visuallyDistinctSamples": 6,
+    "observedMs": 9316,
+    "totalBrowserFrames": 230,
+    "browserPackets": 263,
+    "drops": 0,
+    "stalls": 0
+  }
+}

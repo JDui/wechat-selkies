@@ -1,0 +1,40 @@
+{
+  "image": "wechat-selkies:2.12",
+  "synthetic": true,
+  "sourceBytes": 13212058,
+  "errors": [],
+  "millisToWorkerCompletion": 1431,
+  "millisCompletionBannerVisible": 1000,
+  "uploaded": {
+    "bytes": 13212058,
+    "sameBytes": true
+  },
+  "chunk_responses": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ]
+}

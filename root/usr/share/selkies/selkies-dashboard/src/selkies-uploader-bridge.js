@@ -236,11 +236,19 @@
         });
       }
     }
-    var mapped = status === "complete" ? "done" : status === "error" ? "error" : "progress";
+    // Queue entries and restored records are not running uploads. Forward
+    // lifecycle transitions explicitly so the host can retire a prior banner.
+    var mapped = {
+      queued: "queued", creating: "start", uploading: "progress",
+      retrying: "retrying", completing: "finalizing", complete: "done",
+      paused: "paused", cancelled: "cancelled", "needs-file": "needs-file", error: "error"
+    }[status];
+    if (typeof mapped !== "string") return;
     window.postMessage({
       type: "fileUploadStatus",
       payload: {
         status: mapped,
+        localId: summary.localId,
         fileName: summary.fileName,
         fileSize: summary.size,
         receivedBytes: summary.uploadedBytes,

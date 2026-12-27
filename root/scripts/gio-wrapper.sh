@@ -23,12 +23,12 @@ if [ -z "$TARGET" ]; then
     exec "$REAL_GIO" open "$@"
 fi
 
-log_local_link_event "gio open invoked: $TARGET"
+log_local_link_event "gio open invoked"
 
 if bridge_local_link "$TARGET" "gio-open"; then
-    log_local_link_event "gio open bridged: $TARGET"
+    log_local_link_event "gio open bridged"
     exit 0
 fi
 
-log_local_link_event "gio open fallback: $TARGET"
+log_local_link_event "gio open fallback"
 exec "$REAL_GIO" open "$@"

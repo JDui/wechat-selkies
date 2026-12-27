@@ -1,0 +1,4 @@
+[2026-12-27 16:22:46] xdg-open invoked
+[2026-12-27 16:22:46] xdg-open bridged
+[2026-12-27 16:22:46] gio open invoked
+[2026-12-27 16:22:46] gio open bridged

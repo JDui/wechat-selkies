@@ -1,0 +1,204 @@
+{
+  "checks": [
+    "默认宽 300，左栏自动混排且时间、摘要、未读、长名截断可见。显示会话正文的模拟区域紧接左栏。",
+    "使用生产输入类验证键盘按下和抬起被本地搜索接收。中文同名结果保留各自应用和 ID。",
+    "两条同名会话独立发出 open，右侧切换到对应模拟正文，只有活动行选中且单条未读消失。",
+    "桌面端收起到 88px 再恢复，邮箱打开独立模拟标签并保留会话。",
+    "窄屏使用可折叠抽屉，选择会话后关闭抽屉，退出时恢复原底部 dock、占位与分屏按钮。"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "open",
+      "id": "qq-one"
+    },
+    {
+      "action": "open",
+      "id": "wx-one"
+    },
+    {
+      "action": "sidebar",
+      "expanded": false
+    },
+    {
+      "action": "sidebar",
+      "expanded": true
+    },
+    {
+      "action": "open",
+      "id": "wx-files"
+    },
+    {
+      "action": "leave"
+    }
+  ],
+  "issues": [],
+  "emailNavigations": [
+    "https://mail.qq.com/"
+  ],
+  "geometry": [
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      1,
+      66,
+      28,
+      44
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      1,
+      66,
+      28,
+      44
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      1,
+      66,
+      28,
+      44
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      15,
+      557,
+      330,
+      83
+    ]
+  ],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/api/preferences",
+    "/icon.png",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/api/dock-download/geometry",
+    "/api/notifications/aggregate"
+  ]
+}

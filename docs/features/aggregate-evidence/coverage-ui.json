@@ -1,0 +1,289 @@
+{
+  "checks": [
+    "两款来源都显示，微信显示已读取 / 总数，QQ 保留已读取数量并明确总数未知。",
+    "QQ 原生模式只保留返回控件，模拟原生列表贴左，没有浏览器第三栏。回到聚合列表恢复原搜索和滚动位置。",
+    "折叠侧栏仍可进入微信原生列表，返回恢复折叠宽度，重新展开保留搜索。",
+    "Chromium 模拟报告 read=total=12 时只显示「12 项」，说明可能还有会话，无分母或完整性承诺。",
+    "双箭头有具体可用未读时发送 open (qq-one)；只剩 QQ 应用级提醒时发送 native (qq)，可返回聚合列表。",
+    "窄屏可经抽屉进入原生列表并返回，返回控件完整位于屏内。",
+    "微信未发现列表仍可打开原生窗口确认，QQ 的未知总数和已读取会话照常显示。",
+    "旧后端缺少 coverage/native 字段时，仍可聚焦已运行客户端或启动缺席客户端。"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "native",
+      "app": "qq"
+    },
+    {
+      "action": "resume"
+    },
+    {
+      "action": "sidebar",
+      "expanded": false
+    },
+    {
+      "action": "native",
+      "app": "wechat"
+    },
+    {
+      "action": "resume"
+    },
+    {
+      "action": "sidebar",
+      "expanded": true
+    },
+    {
+      "action": "open",
+      "id": "qq-one"
+    },
+    {
+      "action": "native",
+      "app": "qq"
+    },
+    {
+      "action": "resume"
+    },
+    {
+      "action": "native",
+      "app": "qq"
+    },
+    {
+      "action": "resume"
+    },
+    {
+      "action": "native",
+      "app": "wechat"
+    },
+    {
+      "action": "resume"
+    },
+    {
+      "action": "focus",
+      "app": "wechat"
+    },
+    {
+      "action": "launch",
+      "app": "qq"
+    }
+  ],
+  "issues": [],
+  "emailNavigations": [],
+  "geometry": [
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    null,
+    null,
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    null,
+    null,
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    null,
+    null,
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      1,
+      66,
+      28,
+      44
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    null,
+    null,
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    null,
+    null,
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      1,
+      66,
+      28,
+      44
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      0,
+      0,
+      300,
+      640
+    ],
+    [
+      1,
+      66,
+      28,
+      44
+    ]
+  ],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/api/preferences",
+    "/icon.png",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/api/dock-download/geometry",
+    "/api/notifications/aggregate"
+  ]
+}

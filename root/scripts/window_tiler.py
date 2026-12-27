@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 
 import argparse
+import http.client
+import json
+import os
 import sys
 from typing import List, Tuple
 
@@ -11,6 +14,43 @@ from Xlib.protocol import event
 ALL_DESKTOPS = 0xFFFFFFFF
 MIN_SPLIT_WIDTH = 160
 MIN_SPLIT_HEIGHT = 120
+AGGREGATE_MARKER = "/tmp/selkies-aggregate-active"
+
+
+def aggregate_enabled() -> bool:
+    """Read the shared mode on demand, without starting a browser or X client."""
+    try:
+        port = int(os.environ.get("NOTIFICATION_BRIDGE_PORT", "38081"))
+        if not 1024 <= port <= 65535:
+            port = 38081
+    except ValueError:
+        port = 38081
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.35)
+    try:
+        connection.request("GET", "/state")
+        response = connection.getresponse()
+        if response.status == 200 and json.loads(response.read()).get("aggregate", {}).get("enabled") is True:
+            return True
+    except (OSError, http.client.HTTPException, ValueError, AttributeError):
+        pass
+    finally:
+        connection.close()
+    return os.path.isdir(AGGREGATE_MARKER)  # Bridge busy or currently entering the mode.
+
+
+def print_window_menu() -> None:
+    # Openbox evaluates pipe menus when opened. Keep the built-in window
+    # actions available in both modes without rewriting the user's rc.xml.
+    print("<openbox_pipe_menu>")
+    if not aggregate_enabled():
+        for name, option in (("左右对半分", "lr --active-side left"),
+                             ("上下对半分", "tb --active-side top"),
+                             ("都全屏", "fullscreen")):
+            print(f'<item label="{name}"><action name="Execute"><command>'
+                  f'python3 /scripts/window_tiler.py split --mode {option}</command></action></item>')
+        print("<separator/>")
+    print('<item label="More Window Actions"><action name="ShowMenu">'
+          '<menu>client-menu</menu></action></item></openbox_pipe_menu>')
 
 
 class WindowTiler:
@@ -285,6 +325,7 @@ def count_tilable_windows() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Tile windows in Openbox")
     sub = parser.add_subparsers(dest="command")
+    sub.add_parser("menu", help="Print the current Openbox window menu")
 
     split_parser = sub.add_parser("split", help="Apply split/fullscreen layout to active and recent window")
     split_parser.add_argument(
@@ -301,9 +342,17 @@ def main() -> int:
     )
 
     args = parser.parse_args()
+    if args.command == "menu":
+        print_window_menu()
+        return 0
     if args.command != "split":
         parser.print_help()
         return 2
+
+    # Also guard stale menu items and pending desktop auto-split commands.
+    if aggregate_enabled():
+        print("Split unavailable in aggregate mode", file=sys.stderr)
+        return 1
 
     tiler = WindowTiler()
     try:

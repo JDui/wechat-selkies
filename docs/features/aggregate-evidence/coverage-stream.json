@@ -1,0 +1,883 @@
+{
+  "environment": {
+    "viewport": "1440×900",
+    "input": "Two offline GTK3 processes with native X11 windows and AT-SPI lists"
+  },
+  "actions": [
+    {
+      "action": "enter",
+      "request": {
+        "action": "enter"
+      },
+      "ms": 429,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [],
+          "active_conversation": "",
+          "sources": {
+            "wechat": "loading",
+            "qq": "loading"
+          },
+          "expanded": true,
+          "inset": 0.20833333333333334,
+          "native": "",
+          "coverage": {
+            "wechat": {
+              "kind": "loading",
+              "reason": "pending",
+              "read": 0,
+              "total": null
+            },
+            "qq": {
+              "kind": "loading",
+              "reason": "pending",
+              "read": 0,
+              "total": null
+            }
+          },
+          "revision": 1798364384755
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "native",
+      "request": {
+        "action": "native",
+        "app": "qq"
+      },
+      "ms": 243,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "title": "陈见山",
+              "preview": "片尾风声我压低了，听新版吧。",
+              "time": "14:31",
+              "updated_at": 1798353060000,
+              "precision": "minute",
+              "unread": 3,
+              "muted": false,
+              "id": "CwyGj7QdWZOWEnXMW8qjVw",
+              "app": "qq"
+            },
+            {
+              "title": "陈见山",
+              "preview": "展映座位图，我把无障碍通道也标出来了。",
+              "time": "14:26",
+              "updated_at": 1798352760000,
+              "precision": "minute",
+              "unread": 2,
+              "muted": false,
+              "id": "UMdgDYwmjJzB0i74gLq3_w",
+              "app": "wechat"
+            },
+            {
+              "title": "音轨工作台",
+              "preview": "言初：我整理了三段环境音。",
+              "time": "14:03",
+              "updated_at": 1798351380000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "NmTalXQuK9nOaCt58BOQQQ",
+              "app": "qq"
+            },
+            {
+              "title": "月湾展映筹备组",
+              "preview": "许棠：门票背面的路线图已经换好。",
+              "time": "13:54",
+              "updated_at": 1798350840000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "MTwm1OMEfKLjnAmBBZXhbQ",
+              "app": "wechat"
+            },
+            {
+              "title": "许棠",
+              "preview": "午间去看场地，我带色卡。",
+              "time": "11:18",
+              "updated_at": 1798341480000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "NhhWgn5NU88C7XSnWOtKfA",
+              "app": "wechat"
+            },
+            {
+              "title": "沈言初",
+              "preview": "试映开场前会做一次耳返测试。",
+              "time": "10:58",
+              "updated_at": 1798340280000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "_v5vrT_lTK-WwZABAQeT7Q",
+              "app": "qq"
+            },
+            {
+              "title": "周日步行社",
+              "preview": "河堤集合时间提到九点半。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "C4qioTiKBtAHtD57ZCbNXQ",
+              "app": "wechat"
+            },
+            {
+              "title": "周六配音读本",
+              "preview": "本周选的是《潮汐测量站》。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "QwAfv4obvjI5MlDbtYDZeA",
+              "app": "qq"
+            }
+          ],
+          "active_conversation": "_v5vrT_lTK-WwZABAQeT7Q",
+          "sources": {
+            "wechat": "ready",
+            "qq": "ready"
+          },
+          "expanded": true,
+          "inset": 0,
+          "native": "qq",
+          "coverage": {
+            "wechat": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            },
+            "qq": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            }
+          },
+          "revision": 1798364384758
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "resume",
+      "request": {
+        "action": "resume"
+      },
+      "ms": 110,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "qq",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "title": "陈见山",
+              "preview": "片尾风声我压低了，听新版吧。",
+              "time": "14:31",
+              "updated_at": 1798353060000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "CwyGj7QdWZOWEnXMW8qjVw",
+              "app": "qq"
+            },
+            {
+              "title": "陈见山",
+              "preview": "展映座位图，我把无障碍通道也标出来了。",
+              "time": "14:26",
+              "updated_at": 1798352760000,
+              "precision": "minute",
+              "unread": 2,
+              "muted": false,
+              "id": "UMdgDYwmjJzB0i74gLq3_w",
+              "app": "wechat"
+            },
+            {
+              "title": "音轨工作台",
+              "preview": "言初：我整理了三段环境音。",
+              "time": "14:03",
+              "updated_at": 1798351380000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "NmTalXQuK9nOaCt58BOQQQ",
+              "app": "qq"
+            },
+            {
+              "title": "月湾展映筹备组",
+              "preview": "许棠：门票背面的路线图已经换好。",
+              "time": "13:54",
+              "updated_at": 1798350840000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "MTwm1OMEfKLjnAmBBZXhbQ",
+              "app": "wechat"
+            },
+            {
+              "title": "许棠",
+              "preview": "午间去看场地，我带色卡。",
+              "time": "11:18",
+              "updated_at": 1798341480000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "NhhWgn5NU88C7XSnWOtKfA",
+              "app": "wechat"
+            },
+            {
+              "title": "沈言初",
+              "preview": "试映开场前会做一次耳返测试。",
+              "time": "10:58",
+              "updated_at": 1798340280000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "_v5vrT_lTK-WwZABAQeT7Q",
+              "app": "qq"
+            },
+            {
+              "title": "周日步行社",
+              "preview": "河堤集合时间提到九点半。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "C4qioTiKBtAHtD57ZCbNXQ",
+              "app": "wechat"
+            },
+            {
+              "title": "周六配音读本",
+              "preview": "本周选的是《潮汐测量站》。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "QwAfv4obvjI5MlDbtYDZeA",
+              "app": "qq"
+            }
+          ],
+          "active_conversation": "CwyGj7QdWZOWEnXMW8qjVw",
+          "sources": {
+            "wechat": "ready",
+            "qq": "ready"
+          },
+          "expanded": true,
+          "inset": 0.20833333333333334,
+          "native": "",
+          "coverage": {
+            "wechat": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            },
+            "qq": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            }
+          },
+          "revision": 1798364384761
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "native",
+      "request": {
+        "action": "native",
+        "app": "wechat"
+      },
+      "ms": 109,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "title": "陈见山",
+              "preview": "片尾风声我压低了，听新版吧。",
+              "time": "14:31",
+              "updated_at": 1798353060000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "CwyGj7QdWZOWEnXMW8qjVw",
+              "app": "qq"
+            },
+            {
+              "title": "陈见山",
+              "preview": "展映座位图，我把无障碍通道也标出来了。",
+              "time": "14:26",
+              "updated_at": 1798352760000,
+              "precision": "minute",
+              "unread": 2,
+              "muted": false,
+              "id": "UMdgDYwmjJzB0i74gLq3_w",
+              "app": "wechat"
+            },
+            {
+              "title": "音轨工作台",
+              "preview": "言初：我整理了三段环境音。",
+              "time": "14:03",
+              "updated_at": 1798351380000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "NmTalXQuK9nOaCt58BOQQQ",
+              "app": "qq"
+            },
+            {
+              "title": "月湾展映筹备组",
+              "preview": "许棠：门票背面的路线图已经换好。",
+              "time": "13:54",
+              "updated_at": 1798350840000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "MTwm1OMEfKLjnAmBBZXhbQ",
+              "app": "wechat"
+            },
+            {
+              "title": "许棠",
+              "preview": "午间去看场地，我带色卡。",
+              "time": "11:18",
+              "updated_at": 1798341480000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "NhhWgn5NU88C7XSnWOtKfA",
+              "app": "wechat"
+            },
+            {
+              "title": "沈言初",
+              "preview": "试映开场前会做一次耳返测试。",
+              "time": "10:58",
+              "updated_at": 1798340280000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "_v5vrT_lTK-WwZABAQeT7Q",
+              "app": "qq"
+            },
+            {
+              "title": "周日步行社",
+              "preview": "河堤集合时间提到九点半。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "C4qioTiKBtAHtD57ZCbNXQ",
+              "app": "wechat"
+            },
+            {
+              "title": "周六配音读本",
+              "preview": "本周选的是《潮汐测量站》。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "QwAfv4obvjI5MlDbtYDZeA",
+              "app": "qq"
+            }
+          ],
+          "active_conversation": "NhhWgn5NU88C7XSnWOtKfA",
+          "sources": {
+            "wechat": "ready",
+            "qq": "ready"
+          },
+          "expanded": false,
+          "inset": 0,
+          "native": "wechat",
+          "coverage": {
+            "wechat": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            },
+            "qq": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            }
+          },
+          "revision": 1798364384763
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "resume",
+      "request": {
+        "action": "resume"
+      },
+      "ms": 127,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": true,
+          "active": "wechat",
+          "available": [
+            "wechat",
+            "qq"
+          ],
+          "launching": [],
+          "conversations": [
+            {
+              "title": "陈见山",
+              "preview": "片尾风声我压低了，听新版吧。",
+              "time": "14:31",
+              "updated_at": 1798353060000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "CwyGj7QdWZOWEnXMW8qjVw",
+              "app": "qq"
+            },
+            {
+              "title": "陈见山",
+              "preview": "展映座位图，我把无障碍通道也标出来了。",
+              "time": "14:26",
+              "updated_at": 1798352760000,
+              "precision": "minute",
+              "unread": 2,
+              "muted": false,
+              "id": "UMdgDYwmjJzB0i74gLq3_w",
+              "app": "wechat"
+            },
+            {
+              "title": "音轨工作台",
+              "preview": "言初：我整理了三段环境音。",
+              "time": "14:03",
+              "updated_at": 1798351380000,
+              "precision": "minute",
+              "unread": 1,
+              "muted": false,
+              "id": "NmTalXQuK9nOaCt58BOQQQ",
+              "app": "qq"
+            },
+            {
+              "title": "月湾展映筹备组",
+              "preview": "许棠：门票背面的路线图已经换好。",
+              "time": "13:54",
+              "updated_at": 1798350840000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "MTwm1OMEfKLjnAmBBZXhbQ",
+              "app": "wechat"
+            },
+            {
+              "title": "许棠",
+              "preview": "午间去看场地，我带色卡。",
+              "time": "11:18",
+              "updated_at": 1798341480000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "NhhWgn5NU88C7XSnWOtKfA",
+              "app": "wechat"
+            },
+            {
+              "title": "沈言初",
+              "preview": "试映开场前会做一次耳返测试。",
+              "time": "10:58",
+              "updated_at": 1798340280000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "_v5vrT_lTK-WwZABAQeT7Q",
+              "app": "qq"
+            },
+            {
+              "title": "周日步行社",
+              "preview": "河堤集合时间提到九点半。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "C4qioTiKBtAHtD57ZCbNXQ",
+              "app": "wechat"
+            },
+            {
+              "title": "周六配音读本",
+              "preview": "本周选的是《潮汐测量站》。",
+              "time": "昨天 08:08",
+              "updated_at": 1798243680000,
+              "precision": "minute",
+              "unread": 0,
+              "muted": false,
+              "id": "QwAfv4obvjI5MlDbtYDZeA",
+              "app": "qq"
+            }
+          ],
+          "active_conversation": "MTwm1OMEfKLjnAmBBZXhbQ",
+          "sources": {
+            "wechat": "ready",
+            "qq": "ready"
+          },
+          "expanded": false,
+          "inset": 0.06111111111111111,
+          "native": "",
+          "coverage": {
+            "wechat": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            },
+            "qq": {
+              "kind": "unknown",
+              "reason": "no_total",
+              "read": 4,
+              "total": null
+            }
+          },
+          "revision": 1798364384765
+        },
+        "error": ""
+      }
+    },
+    {
+      "action": "leave",
+      "request": {
+        "action": "leave"
+      },
+      "ms": 146,
+      "status": 200,
+      "data": {
+        "ok": true,
+        "aggregate": {
+          "enabled": false,
+          "active": "other",
+          "available": [],
+          "launching": [],
+          "conversations": [],
+          "active_conversation": "",
+          "sources": {},
+          "expanded": true,
+          "inset": 0,
+          "native": "",
+          "coverage": {},
+          "revision": 1798364384767
+        },
+        "error": ""
+      }
+    }
+  ],
+  "checks": [
+    {
+      "initial": [
+        {
+          "app": "qq",
+          "id": "CwyGj7QdWZOWEnXMW8qjVw",
+          "selected": "false",
+          "title": "陈见山",
+          "preview": "片尾风声我压低了，听新版吧。",
+          "time": "14:31",
+          "unread": "3"
+        },
+        {
+          "app": "wechat",
+          "id": "UMdgDYwmjJzB0i74gLq3_w",
+          "selected": "false",
+          "title": "陈见山",
+          "preview": "展映座位图，我把无障碍通道也标出来了。",
+          "time": "14:26",
+          "unread": "2"
+        },
+        {
+          "app": "qq",
+          "id": "NmTalXQuK9nOaCt58BOQQQ",
+          "selected": "false",
+          "title": "音轨工作台",
+          "preview": "言初：我整理了三段环境音。",
+          "time": "14:03",
+          "unread": "1"
+        },
+        {
+          "app": "wechat",
+          "id": "MTwm1OMEfKLjnAmBBZXhbQ",
+          "selected": "false",
+          "title": "月湾展映筹备组",
+          "preview": "许棠：门票背面的路线图已经换好。",
+          "time": "13:54",
+          "unread": "1"
+        },
+        {
+          "app": "wechat",
+          "id": "NhhWgn5NU88C7XSnWOtKfA",
+          "selected": "false",
+          "title": "许棠",
+          "preview": "午间去看场地，我带色卡。",
+          "time": "11:18",
+          "unread": ""
+        },
+        {
+          "app": "qq",
+          "id": "_v5vrT_lTK-WwZABAQeT7Q",
+          "selected": "true",
+          "title": "沈言初",
+          "preview": "试映开场前会做一次耳返测试。",
+          "time": "10:58",
+          "unread": ""
+        },
+        {
+          "app": "wechat",
+          "id": "C4qioTiKBtAHtD57ZCbNXQ",
+          "selected": "false",
+          "title": "周日步行社",
+          "preview": "河堤集合时间提到九点半。",
+          "time": "昨天 08:08",
+          "unread": ""
+        },
+        {
+          "app": "qq",
+          "id": "QwAfv4obvjI5MlDbtYDZeA",
+          "selected": "false",
+          "title": "周六配音读本",
+          "preview": "本周选的是《潮汐测量站》。",
+          "time": "昨天 08:08",
+          "unread": ""
+        }
+      ]
+    },
+    {
+      "visit": "qq",
+      "previousSelection": "沈言初",
+      "nativeSelection": {
+        "event": "selected",
+        "app": "qq",
+        "row": 0,
+        "title": "陈见山",
+        "preview": "片尾风声我压低了，听新版吧。",
+        "pid": 773
+      },
+      "region": [
+        0,
+        61,
+        258,
+        66
+      ],
+      "pos": {
+        "x": 108,
+        "y": 94
+      },
+      "visibleControls": [
+        "resume"
+      ],
+      "before": {
+        "raw": "id=0x1c00003\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"QQ\"\n_NET_WM_PID(CARDINAL) = 773\n  Absolute upper-left X:  0\n  Absolute upper-left Y:  0\n  Width: 1440\n  Height: 900",
+        "dims": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 900
+        }
+      },
+      "restored": {
+        "raw": "id=0x1c00003\nWM_CLASS(STRING) = \"qq\", \"qq\"\nWM_NAME(STRING) = \"QQ\"\n_NET_WM_PID(CARDINAL) = 773\n  Absolute upper-left X:  42\n  Absolute upper-left Y:  0\n  Width: 1398\n  Height: 900",
+        "dims": {
+          "x": 42,
+          "y": 0,
+          "width": 1398,
+          "height": 900
+        }
+      },
+      "folded": false,
+      "activeId": "CwyGj7QdWZOWEnXMW8qjVw"
+    },
+    {
+      "visit": "wechat",
+      "previousSelection": "许棠",
+      "nativeSelection": {
+        "event": "selected",
+        "app": "wechat",
+        "row": 1,
+        "title": "月湾展映筹备组",
+        "preview": "许棠：门票背面的路线图已经换好。",
+        "pid": 753
+      },
+      "region": [
+        0,
+        127,
+        258,
+        66
+      ],
+      "pos": {
+        "x": 108,
+        "y": 160
+      },
+      "visibleControls": [
+        "resume"
+      ],
+      "before": {
+        "raw": "id=0x1800003\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"Weixin\"\n_NET_WM_PID(CARDINAL) = 753\n  Absolute upper-left X:  0\n  Absolute upper-left Y:  0\n  Width: 1440\n  Height: 900",
+        "dims": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 900
+        }
+      },
+      "restored": {
+        "raw": "id=0x1800003\nWM_CLASS(STRING) = \"wechat\", \"wechat\"\nWM_NAME(STRING) = \"Weixin\"\n_NET_WM_PID(CARDINAL) = 753\n  Absolute upper-left X:  -170\n  Absolute upper-left Y:  0\n  Width: 1610\n  Height: 900",
+        "dims": {
+          "x": -170,
+          "y": 0,
+          "width": 1610,
+          "height": 900
+        }
+      },
+      "folded": true,
+      "activeId": "MTwm1OMEfKLjnAmBBZXhbQ"
+    },
+    {
+      "desktopBefore": {
+        "wechat": {
+          "x": 0,
+          "y": 23,
+          "width": 1440,
+          "height": 877
+        },
+        "qq": {
+          "x": 0,
+          "y": 23,
+          "width": 1440,
+          "height": 877
+        }
+      },
+      "desktopAfter": {
+        "wechat": {
+          "x": 0,
+          "y": 23,
+          "width": 1440,
+          "height": 877
+        },
+        "qq": {
+          "x": 0,
+          "y": 23,
+          "width": 1440,
+          "height": 877
+        }
+      }
+    }
+  ],
+  "browserErrors": [],
+  "sockets": [
+    "/websockets"
+  ],
+  "streamStart": {
+    "dropActive": false,
+    "stallActive": false,
+    "dropReason": null,
+    "stallReason": null,
+    "displayId": "primary",
+    "role": "controller",
+    "connected": true,
+    "suspended": false,
+    "hidden": false,
+    "stalledForMs": 0,
+    "measurement": "application_video_progress",
+    "displays": [
+      {
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "active": true,
+        "pendingFrames": 0,
+        "stalledForMs": 0,
+        "packetsReceived": 6,
+        "framesRendered": 2,
+        "dropCount": 0,
+        "stallCount": 0,
+        "dropReasons": {},
+        "stallReasons": {},
+        "lastPacketAt": 9674.099999964237,
+        "lastRenderAt": 9695.899999976158,
+        "graceRemainingMs": 817.8000000119209
+      }
+    ]
+  },
+  "streamEnd": {
+    "dropActive": false,
+    "stallActive": false,
+    "dropReason": null,
+    "stallReason": null,
+    "displayId": "primary",
+    "role": "controller",
+    "connected": true,
+    "suspended": false,
+    "hidden": false,
+    "stalledForMs": 0,
+    "measurement": "application_video_progress",
+    "displays": [
+      {
+        "displayId": "primary",
+        "role": "controller",
+        "connected": true,
+        "active": true,
+        "pendingFrames": 0,
+        "stalledForMs": 0,
+        "packetsReceived": 802,
+        "framesRendered": 581,
+        "dropCount": 0,
+        "stallCount": 0,
+        "dropReasons": {},
+        "stallReasons": {},
+        "lastPacketAt": 36230.19999998808,
+        "lastRenderAt": 36235.59999996424,
+        "graceRemainingMs": 0
+      }
+    ]
+  }
+}

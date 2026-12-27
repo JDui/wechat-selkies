@@ -1,0 +1,9 @@
+{
+  "dataset": "100 synthetic conversations with 100 distinct 32x32 PNG avatars",
+  "changed": "preview text only",
+  "unit": "uncompressed UTF-8 JSON response bytes",
+  "full_bytes": 69656,
+  "delta_bytes": 14408,
+  "saved_bytes": 55248,
+  "reduction_percent": 79.32
+}

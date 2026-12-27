@@ -1,0 +1,2206 @@
+{
+  "variant": "candidate",
+  "qt": "5.15.13",
+  "poll_ms": 550,
+  "foreground_widget": "Qt synthetic WeChat",
+  "phases": {
+    "warm": [
+      {
+        "elapsed_ms": 115,
+        "scan_ms": 115,
+        "request_count": 12,
+        "request_rows": [
+          "QT-Blank-01",
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11",
+          "QT-Blank-12"
+        ],
+        "avatars": {},
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 670,
+        "scan_ms": 123,
+        "request_count": 12,
+        "request_rows": [
+          "QT-Blank-13",
+          "QT-Repaint",
+          "QT-Tail-Blue",
+          "QT-Tail-Green",
+          "QT-Blank-01",
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08"
+        ],
+        "avatars": {
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      }
+    ],
+    "repaint": [
+      {
+        "elapsed_ms": 87,
+        "scan_ms": 89,
+        "request_count": 4,
+        "request_rows": [
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11",
+          "QT-Blank-12"
+        ],
+        "avatars": {
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 665,
+        "scan_ms": 118,
+        "request_count": 12,
+        "request_rows": [
+          "QT-Blank-13",
+          "QT-Blank-01",
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 1185,
+        "scan_ms": 87,
+        "request_count": 2,
+        "request_rows": [
+          "QT-Blank-12",
+          "QT-Blank-13"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 1754,
+        "scan_ms": 106,
+        "request_count": 10,
+        "request_rows": [
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 2284,
+        "scan_ms": 86,
+        "request_count": 2,
+        "request_rows": [
+          "QT-Blank-12",
+          "QT-Blank-13"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 2832,
+        "scan_ms": 84,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 3377,
+        "scan_ms": 78,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#8d1437",
+              "#b42e62",
+              "#ec243c",
+              "#fb8661"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 3971,
+        "scan_ms": 123,
+        "request_count": 12,
+        "request_rows": [
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Repaint",
+          "QT-Tail-Blue",
+          "QT-Tail-Green"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      }
+    ],
+    "steady": [
+      {
+        "elapsed_ms": 82,
+        "scan_ms": 84,
+        "request_count": 1,
+        "request_rows": [
+          "QT-Blank-11"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 637,
+        "scan_ms": 90,
+        "request_count": 2,
+        "request_rows": [
+          "QT-Blank-12",
+          "QT-Blank-13"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 1189,
+        "scan_ms": 91,
+        "request_count": 1,
+        "request_rows": [
+          "QT-Blank-01"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 1726,
+        "scan_ms": 78,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 2277,
+        "scan_ms": 79,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 2827,
+        "scan_ms": 79,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 3403,
+        "scan_ms": 105,
+        "request_count": 10,
+        "request_rows": [
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 3939,
+        "scan_ms": 90,
+        "request_count": 2,
+        "request_rows": [
+          "QT-Blank-12",
+          "QT-Blank-13"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 4502,
+        "scan_ms": 104,
+        "request_count": 3,
+        "request_rows": [
+          "QT-Repaint",
+          "QT-Tail-Blue",
+          "QT-Tail-Green"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 5040,
+        "scan_ms": 91,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 5589,
+        "scan_ms": 91,
+        "request_count": 1,
+        "request_rows": [
+          "QT-Blank-01"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 6126,
+        "scan_ms": 77,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 6703,
+        "scan_ms": 104,
+        "request_count": 10,
+        "request_rows": [
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 7236,
+        "scan_ms": 87,
+        "request_count": 2,
+        "request_rows": [
+          "QT-Blank-12",
+          "QT-Blank-13"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 7776,
+        "scan_ms": 77,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 8326,
+        "scan_ms": 77,
+        "request_count": 0,
+        "request_rows": [],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      },
+      {
+        "elapsed_ms": 8901,
+        "scan_ms": 102,
+        "request_count": 3,
+        "request_rows": [
+          "QT-Repaint",
+          "QT-Tail-Blue",
+          "QT-Tail-Green"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "换头像但不改任何会话字段",
+          "09:03"
+        ]
+      }
+    ],
+    "preview": [
+      {
+        "elapsed_ms": 121,
+        "scan_ms": 93,
+        "request_count": 1,
+        "request_rows": [
+          "QT-Repaint"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "仅改变预览 1",
+          "09:03"
+        ],
+        "changed_row_requested": true,
+        "changed_row_kept_avatar": true
+      },
+      {
+        "elapsed_ms": 146,
+        "scan_ms": 118,
+        "request_count": 12,
+        "request_rows": [
+          "QT-Blank-02",
+          "QT-Blank-03",
+          "QT-Blank-04",
+          "QT-Blank-05",
+          "QT-Blank-06",
+          "QT-Blank-07",
+          "QT-Blank-08",
+          "QT-Blank-09",
+          "QT-Blank-10",
+          "QT-Blank-11",
+          "QT-Repaint",
+          "QT-Blank-01"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "仅改变预览 2",
+          "09:03"
+        ],
+        "changed_row_requested": true,
+        "changed_row_kept_avatar": true
+      },
+      {
+        "elapsed_ms": 123,
+        "scan_ms": 95,
+        "request_count": 3,
+        "request_rows": [
+          "QT-Blank-12",
+          "QT-Blank-13",
+          "QT-Repaint"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "仅改变预览 3",
+          "09:03"
+        ],
+        "changed_row_requested": true,
+        "changed_row_kept_avatar": true
+      },
+      {
+        "elapsed_ms": 107,
+        "scan_ms": 89,
+        "request_count": 1,
+        "request_rows": [
+          "QT-Repaint"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "仅改变预览 4",
+          "09:03"
+        ],
+        "changed_row_requested": true,
+        "changed_row_kept_avatar": true
+      },
+      {
+        "elapsed_ms": 109,
+        "scan_ms": 91,
+        "request_count": 1,
+        "request_rows": [
+          "QT-Repaint"
+        ],
+        "avatars": {
+          "QT-Blank-01": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#027e86",
+              "#11b5c7",
+              "#234d95",
+              "#2a8aab"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Repaint": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#4a249f",
+              "#4a65ea",
+              "#a129df",
+              "#c965f3"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Blue": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087bde",
+              "#287d9b",
+              "#3843a9",
+              "#55adfc"
+            ],
+            "contains_chat_colors": false
+          },
+          "QT-Tail-Green": {
+            "size": [
+              33,
+              33
+            ],
+            "colors": [
+              "#087f3e",
+              "#24c277",
+              "#27a58e",
+              "#a2d438"
+            ],
+            "contains_chat_colors": false
+          }
+        },
+        "repaint_name_lines": [
+          "QT-Repaint",
+          "仅改变预览 5",
+          "09:03"
+        ],
+        "changed_row_requested": true,
+        "changed_row_kept_avatar": true
+      }
+    ]
+  },
+  "warm_all_tail_ms": 670,
+  "late_load_ms": 665,
+  "repaint_ms": 3971,
+  "summary": {
+    "steady_polls": 17,
+    "steady_ms": 8901,
+    "steady_requests": 35,
+    "steady_blank_requests": 27,
+    "steady_requests_by_row": {
+      "QT-Blank-11": 3,
+      "QT-Blank-12": 3,
+      "QT-Blank-13": 3,
+      "QT-Blank-01": 2,
+      "QT-Blank-02": 2,
+      "QT-Blank-03": 2,
+      "QT-Blank-04": 2,
+      "QT-Blank-05": 2,
+      "QT-Blank-06": 2,
+      "QT-Blank-07": 2,
+      "QT-Blank-08": 2,
+      "QT-Blank-09": 2,
+      "QT-Blank-10": 2,
+      "QT-Repaint": 2,
+      "QT-Tail-Blue": 2,
+      "QT-Tail-Green": 2
+    },
+    "preview_changes": 5,
+    "preview_changed_row_requests": 5,
+    "preview_row_has_avatar": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "clear_count": 0
+  }
+}

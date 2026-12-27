@@ -161,6 +161,8 @@ fi
 
 chmod 1777 /tmp 2>/dev/null || true
 configure_audio_environment
+source /scripts/desktop-accessibility.sh
+start_desktop_accessibility
 start_tray
 start_audio_service
 start_notification_daemon

@@ -1,0 +1,376 @@
+[
+  {
+    "check": "focus/visibility",
+    "app": "wechat",
+    "pass": true,
+    "active_xid": 8388615,
+    "live": {
+      "wechat": {
+        "xid": 8388615,
+        "cls": [
+          "wechat",
+          "wechat"
+        ],
+        "title": "Weixin",
+        "window_types": [
+          "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE",
+          "_NET_WM_WINDOW_TYPE_NORMAL"
+        ],
+        "states": [],
+        "geometry": [
+          682,
+          252,
+          291,
+          396
+        ],
+        "hinted": {
+          "flags": 883,
+          "min_width": 291,
+          "min_height": 396,
+          "max_width": 291,
+          "max_height": 396
+        },
+        "transient": false,
+        "map_state": 2
+      },
+      "qq": {
+        "xid": 23068675,
+        "cls": [
+          "qq",
+          "QQ"
+        ],
+        "title": "QQ",
+        "window_types": [
+          "_NET_WM_WINDOW_TYPE_NORMAL"
+        ],
+        "states": [
+          "_NET_WM_STATE_HIDDEN"
+        ],
+        "geometry": [
+          0,
+          0,
+          1440,
+          900
+        ],
+        "hinted": {
+          "flags": 564,
+          "min_width": 1440,
+          "min_height": 900,
+          "max_width": 1440,
+          "max_height": 900
+        },
+        "transient": false,
+        "map_state": 0
+      }
+    }
+  },
+  {
+    "check": "sidebar geometry",
+    "app": "wechat",
+    "pass": true,
+    "inset": 88,
+    "expected": [
+      618,
+      252,
+      291,
+      396
+    ],
+    "actual": [
+      618,
+      252,
+      291,
+      396
+    ],
+    "states": []
+  },
+  {
+    "check": "sidebar geometry",
+    "app": "wechat",
+    "pass": true,
+    "inset": 216,
+    "expected": [
+      682,
+      252,
+      291,
+      396
+    ],
+    "actual": [
+      682,
+      252,
+      291,
+      396
+    ],
+    "states": []
+  },
+  {
+    "check": "sidebar geometry",
+    "app": "wechat",
+    "pass": true,
+    "inset": 88,
+    "expected": [
+      618,
+      252,
+      291,
+      396
+    ],
+    "actual": [
+      618,
+      252,
+      291,
+      396
+    ],
+    "states": []
+  },
+  {
+    "check": "focus/visibility",
+    "app": "qq",
+    "pass": true,
+    "active_xid": 23068675,
+    "live": {
+      "wechat": {
+        "xid": 8388615,
+        "cls": [
+          "wechat",
+          "wechat"
+        ],
+        "title": "Weixin",
+        "window_types": [
+          "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE",
+          "_NET_WM_WINDOW_TYPE_NORMAL"
+        ],
+        "states": [
+          "_NET_WM_STATE_HIDDEN"
+        ],
+        "geometry": [
+          618,
+          252,
+          291,
+          396
+        ],
+        "hinted": {
+          "flags": 883,
+          "min_width": 291,
+          "min_height": 396,
+          "max_width": 291,
+          "max_height": 396
+        },
+        "transient": false,
+        "map_state": 0
+      },
+      "qq": {
+        "xid": 23068675,
+        "cls": [
+          "qq",
+          "QQ"
+        ],
+        "title": "QQ",
+        "window_types": [
+          "_NET_WM_WINDOW_TYPE_NORMAL"
+        ],
+        "states": [],
+        "geometry": [
+          0,
+          0,
+          1440,
+          900
+        ],
+        "hinted": {
+          "flags": 564,
+          "min_width": 1440,
+          "min_height": 900,
+          "max_width": 1440,
+          "max_height": 900
+        },
+        "transient": false,
+        "map_state": 2
+      }
+    }
+  },
+  {
+    "check": "sidebar geometry",
+    "app": "qq",
+    "pass": false,
+    "inset": 0,
+    "expected": [
+      44,
+      0,
+      1440,
+      900
+    ],
+    "actual": [
+      0,
+      0,
+      1440,
+      900
+    ],
+    "states": []
+  },
+  {
+    "check": "sidebar geometry",
+    "app": "qq",
+    "pass": false,
+    "inset": 0,
+    "expected": [
+      108,
+      0,
+      1440,
+      900
+    ],
+    "actual": [
+      0,
+      0,
+      1440,
+      900
+    ],
+    "states": []
+  },
+  {
+    "check": "sidebar geometry",
+    "app": "qq",
+    "pass": false,
+    "inset": 0,
+    "expected": [
+      44,
+      0,
+      1440,
+      900
+    ],
+    "actual": [
+      0,
+      0,
+      1440,
+      900
+    ],
+    "states": []
+  },
+  {
+    "check": "desktop restore",
+    "app": "wechat",
+    "geometry_pass": true,
+    "visibility_pass": true,
+    "maximized_flags_lost": [
+      "_NET_WM_STATE_MAXIMIZED_HORZ",
+      "_NET_WM_STATE_MAXIMIZED_VERT"
+    ],
+    "before": {
+      "xid": 8388615,
+      "cls": [
+        "wechat",
+        "wechat"
+      ],
+      "title": "Weixin",
+      "window_types": [
+        "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE",
+        "_NET_WM_WINDOW_TYPE_NORMAL"
+      ],
+      "states": [
+        "_NET_WM_STATE_MAXIMIZED_VERT",
+        "_NET_WM_STATE_MAXIMIZED_HORZ"
+      ],
+      "geometry": [
+        574,
+        252,
+        291,
+        396
+      ],
+      "hinted": {
+        "flags": 883,
+        "min_width": 291,
+        "min_height": 396,
+        "max_width": 291,
+        "max_height": 396
+      },
+      "transient": false,
+      "map_state": 2
+    },
+    "after": {
+      "xid": 8388615,
+      "cls": [
+        "wechat",
+        "wechat"
+      ],
+      "title": "Weixin",
+      "window_types": [
+        "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE",
+        "_NET_WM_WINDOW_TYPE_NORMAL"
+      ],
+      "states": [],
+      "geometry": [
+        574,
+        252,
+        291,
+        396
+      ],
+      "hinted": {
+        "flags": 883,
+        "min_width": 291,
+        "min_height": 396,
+        "max_width": 291,
+        "max_height": 396
+      },
+      "transient": false,
+      "map_state": 2
+    }
+  },
+  {
+    "check": "desktop restore",
+    "app": "qq",
+    "geometry_pass": true,
+    "visibility_pass": true,
+    "maximized_flags_lost": [],
+    "before": {
+      "xid": 23068675,
+      "cls": [
+        "qq",
+        "QQ"
+      ],
+      "title": "QQ",
+      "window_types": [
+        "_NET_WM_WINDOW_TYPE_NORMAL"
+      ],
+      "states": [],
+      "geometry": [
+        560,
+        220,
+        1440,
+        900
+      ],
+      "hinted": {
+        "flags": 564,
+        "min_width": 1440,
+        "min_height": 900,
+        "max_width": 1440,
+        "max_height": 900
+      },
+      "transient": false,
+      "map_state": 2
+    },
+    "after": {
+      "xid": 23068675,
+      "cls": [
+        "qq",
+        "QQ"
+      ],
+      "title": "QQ",
+      "window_types": [
+        "_NET_WM_WINDOW_TYPE_NORMAL"
+      ],
+      "states": [],
+      "geometry": [
+        560,
+        220,
+        1440,
+        900
+      ],
+      "hinted": {
+        "flags": 564,
+        "min_width": 1440,
+        "min_height": 900,
+        "max_width": 1440,
+        "max_height": 900
+      },
+      "transient": false,
+      "map_state": 2
+    }
+  }
+]

@@ -1,0 +1,12 @@
+{"event": "selected", "app": "wechat", "row": 2, "title": "许棠", "preview": "午间去看场地，我带色卡。", "pid": 724}
+{"event": "selected", "app": "wechat", "row": 2, "title": "许棠", "preview": "午间去看场地，我带色卡。", "pid": 724}
+{"event": "x11_window", "app": "wechat", "title": "Weixin", "window": "0x1a00003", "pid": 724}
+{"event": "selected", "app": "wechat", "row": 0, "title": "陈见山", "preview": "展映座位图，我把无障碍通道也标出来了。", "pid": 724}
+{"event": "news", "app": "wechat", "title": "许棠", "nativeUpdatedUnixNs": "1798363058192364897", "name": "许棠", "avatar": "棠", "tone": "amber", "time": "15:02", "unread": 4, "preview": "色卡已送到展厅，先看北墙这一面。", "detail": "月湾展映 · 视觉设计", "messages": [["11:04", "in", "字样已经校对，我留了两种纸张给你挑。"], ["11:12", "out", "好，实物在展厅灯下看一遍再定。"], ["11:18", "in", "午间去看场地，我带色卡。"]]}
+{"event": "selected", "app": "wechat", "row": 1, "title": "月湾展映筹备组", "preview": "许棠：门票背面的路线图已经换好。", "pid": 724}
+{"event": "selected", "app": "qq", "row": 2, "title": "沈言初", "preview": "试映开场前会做一次耳返测试。", "pid": 743}
+{"event": "selected", "app": "qq", "row": 2, "title": "沈言初", "preview": "试映开场前会做一次耳返测试。", "pid": 743}
+{"event": "x11_window", "app": "qq", "title": "QQ", "window": "0x1c00003", "pid": 743}
+{"event": "selected", "app": "qq", "row": 0, "title": "陈见山", "preview": "片尾风声我压低了，听新版吧。", "pid": 743}
+{"event": "selected", "app": "qq", "row": 1, "title": "音轨工作台", "preview": "言初：我整理了三段环境音。", "pid": 743}
+{"event": "selected", "app": "qq", "row": 0, "title": "陈见山", "preview": "片尾风声我压低了，听新版吧。", "pid": 743}

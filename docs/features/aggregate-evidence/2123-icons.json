@@ -1,0 +1,368 @@
+{
+  "checks": [
+    "online recovered; bounded requests 3→4",
+    "visibility recovered; bounded requests 2→3",
+    "refresh recovered; bounded requests 3→4",
+    "reenter recovered; bounded requests 3→4"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "enter"
+    },
+    {
+      "action": "enter"
+    },
+    {
+      "action": "refresh"
+    },
+    {
+      "action": "enter"
+    },
+    {
+      "action": "leave"
+    },
+    {
+      "action": "enter"
+    }
+  ],
+  "issues": [],
+  "pulls": [
+    {
+      "header": null,
+      "known": null,
+      "offered": 2
+    },
+    {
+      "header": "3",
+      "known": "3",
+      "offered": 3
+    },
+    {
+      "header": "3",
+      "known": "3",
+      "offered": 3
+    },
+    {
+      "header": "3",
+      "known": "3",
+      "offered": 3
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 4
+    },
+    {
+      "header": "5",
+      "known": "5",
+      "offered": 5
+    },
+    {
+      "header": "5",
+      "known": "5",
+      "offered": 5
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 6
+    },
+    {
+      "header": "7",
+      "known": "7",
+      "offered": 7
+    },
+    {
+      "header": "7",
+      "known": "7",
+      "offered": 7
+    },
+    {
+      "header": "7",
+      "known": "7",
+      "offered": 7
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 9
+    },
+    {
+      "header": "10",
+      "known": "10",
+      "offered": 10
+    },
+    {
+      "header": "10",
+      "known": "10",
+      "offered": 10
+    },
+    {
+      "header": "10",
+      "known": "10",
+      "offered": 10
+    }
+  ],
+  "iconRequests": [
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391903580
+    },
+    {
+      "path": "/qq-icon.png",
+      "search": "",
+      "elapsed": 1798391903580
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391904007
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "?retry=1",
+      "elapsed": 1798391904394
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391906474
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391907897
+    },
+    {
+      "path": "/qq-icon.png",
+      "search": "",
+      "elapsed": 1798391907897
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391908332
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391910794
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391912237
+    },
+    {
+      "path": "/qq-icon.png",
+      "search": "",
+      "elapsed": 1798391912238
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391912651
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "?retry=1",
+      "elapsed": 1798391913044
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391915125
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391916515
+    },
+    {
+      "path": "/qq-icon.png",
+      "search": "",
+      "elapsed": 1798391916515
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391916863
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "?retry=1",
+      "elapsed": 1798391917327
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391919652
+    }
+  ],
+  "evidence": {
+    "online": {
+      "initialCount": 3,
+      "retriesAfterFailure": 1,
+      "total": 4,
+      "domSmoke": "pass"
+    },
+    "visibility": {
+      "initialCount": 2,
+      "retriesAfterFailure": 0,
+      "total": 3,
+      "domSmoke": "pass"
+    },
+    "refresh": {
+      "initialCount": 3,
+      "retriesAfterFailure": 1,
+      "total": 4,
+      "domSmoke": "pass"
+    },
+    "reenter": {
+      "initialCount": 3,
+      "retriesAfterFailure": 1,
+      "total": 4,
+      "domSmoke": "pass"
+    }
+  },
+  "emailNavigations": [],
+  "geometry": [
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    null,
+    null,
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      491,
+      732,
+      298,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ]
+  ],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/api/preferences",
+    "/icon.png",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/api/notifications/aggregate",
+    "/api/dock-download/geometry"
+  ]
+}

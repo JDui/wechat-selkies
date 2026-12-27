@@ -1,0 +1,236 @@
+{
+  "checks": [
+    "微信初次角标加载失败，多个图标约 800ms 后共用一次 ?retry=1，正常恢复。",
+    "真实 /pull 发送上一版本头像协商头，已解码头像可复用；同一行新预览、平台角标和未读数正确。",
+    "新头像替换；省略普通头像时回退首字。99+ 和清除未读均正确。",
+    "新 ID 或另一平台错发 true 都触发 revision=-1，下轮无协商头；完整快照恢复。",
+    "320 行三次热更新保持节点和滚动锚点，实际同步耗时已记录。"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    }
+  ],
+  "issues": [],
+  "pulls": [
+    {
+      "header": null,
+      "known": null,
+      "offered": 2
+    },
+    {
+      "header": "3",
+      "known": "3",
+      "offered": 4
+    },
+    {
+      "header": "4",
+      "known": "4",
+      "offered": 5
+    },
+    {
+      "header": "5",
+      "known": "5",
+      "offered": 6
+    },
+    {
+      "header": "6",
+      "known": "6",
+      "offered": 7
+    },
+    {
+      "header": "7",
+      "known": "7",
+      "offered": 8
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 8
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 9
+    },
+    {
+      "header": "9",
+      "known": "9",
+      "offered": 10
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 10
+    },
+    {
+      "header": null,
+      "known": null,
+      "offered": 11
+    },
+    {
+      "header": "11",
+      "known": "11",
+      "offered": 12
+    },
+    {
+      "header": "15",
+      "known": "15",
+      "offered": 12
+    }
+  ],
+  "iconRequests": [
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391741837
+    },
+    {
+      "path": "/qq-icon.png",
+      "search": "",
+      "elapsed": 1798391741839
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391742215
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "?retry=1",
+      "elapsed": 1798391742650
+    },
+    {
+      "path": "/wechat-icon.png",
+      "search": "",
+      "elapsed": 1798391748439
+    }
+  ],
+  "evidence": {
+    "iconRetryDelayMs": 813,
+    "performanceSample": [
+      {
+        "duration": 19.2,
+        "before": {
+          "id": "sample-12",
+          "offset": -24
+        },
+        "after": {
+          "id": "sample-12",
+          "offset": -24
+        },
+        "reused": 320,
+        "count": 320,
+        "firstUnread": "1"
+      },
+      {
+        "duration": 26.7,
+        "before": {
+          "id": "sample-24",
+          "offset": -32
+        },
+        "after": {
+          "id": "sample-24",
+          "offset": -32
+        },
+        "reused": 320,
+        "count": 320,
+        "firstUnread": "2"
+      },
+      {
+        "duration": 26.1,
+        "before": {
+          "id": "sample-36",
+          "offset": -26
+        },
+        "after": {
+          "id": "sample-36",
+          "offset": -26
+        },
+        "reused": 320,
+        "count": 320,
+        "firstUnread": "3"
+      }
+    ]
+  },
+  "emailNavigations": [],
+  "geometry": [
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ],
+    [
+      0,
+      0,
+      300,
+      800
+    ]
+  ],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/api/preferences",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/icon.png",
+    "/api/notifications/aggregate",
+    "/api/dock-download/geometry"
+  ]
+}

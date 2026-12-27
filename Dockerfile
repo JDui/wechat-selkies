@@ -275,6 +275,9 @@ ARG TARGETPLATFORM=linux/amd64
 ENV DRI_NODE="auto"
 ENV LIBVA_DRIVER_NAME="radeonsi"
 ENV SELKIES_ENCODER="x264enc,h265enc,av1enc"
+ENV SELKIES_AGGREGATE_ACCESSIBILITY="true"
+ENV SELKIES_AGGREGATE_BACKFILL="true"
+ENV SELKIES_AGGREGATE_FAST_OPEN="true"
 LABEL org.opencontainers.image.title="WeChat Selkies AMD Radeon"
 LABEL org.opencontainers.image.description="WeChat Linux desktop with AMD Radeon H.264, HEVC and AV1 via Mesa VA-API"
 # Radeon 780M uses the existing pixelflux VA-API pipeline with Mesa radeonsi.
@@ -283,6 +286,7 @@ LABEL org.opencontainers.image.description="WeChat Linux desktop with AMD Radeon
 RUN rm -f /etc/apt/sources.list.d/intel-graphics.list /etc/apt/preferences.d/intel-media
 RUN apt-get update -o Acquire::Retries=5 && \
     apt-get install -y --no-install-recommends \
+      at-spi2-core python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus-daemon \
       fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji && \
     if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
       apt-get install -y --no-install-recommends \
@@ -297,7 +301,7 @@ RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
     PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
     rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
 
-LABEL org.opencontainers.image.version="2.11"
+LABEL org.opencontainers.image.version="2.12.3"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple
@@ -332,6 +336,7 @@ RUN sed -i 's/\r$//' \
     /defaults/dunstrc \
     /defaults/menu.xml \
     /scripts/start.sh \
+    /scripts/desktop-accessibility.sh \
     /scripts/run-desktop-app.sh \
     /etc/s6-overlay/s6-rc.d/svc-pulseaudio/run \
     /etc/s6-overlay/s6-rc.d/svc-pulseaudio/type \
@@ -371,6 +376,7 @@ RUN chmod +x /etc/cont-init.d/89-stable-desktop-environment \
     /etc/s6-overlay/s6-rc.d/init-nginx/run \
     /etc/s6-overlay/s6-rc.d/svc-pulseaudio/run \
     /scripts/start.sh \
+    /scripts/desktop-accessibility.sh \
     /scripts/run-desktop-app.sh \
     /scripts/process-watchdog.sh \
     /scripts/ensure-audio-service.sh \

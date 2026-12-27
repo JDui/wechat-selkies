@@ -1,0 +1,180 @@
+{
+  "checks": [
+    "same dock moved into static left rail, compact geometry [0,0,88,800]",
+    "real network display 100 KB/s and RTT 27 ms; clipboard setting and both original handlers work",
+    "expanded drop geometry [0,0,216,800] and lower left email",
+    "narrow local drawer and geometry, one-click return restores original shell parent and original desktop dock"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "sidebar",
+      "expanded": true
+    },
+    {
+      "action": "leave"
+    }
+  ],
+  "issues": [],
+  "rects": [
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      458,
+      732,
+      364,
+      68
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      88,
+      800
+    ],
+    [
+      0,
+      0,
+      216,
+      800
+    ],
+    [
+      0,
+      0,
+      216,
+      800
+    ],
+    [
+      0,
+      0,
+      216,
+      800
+    ],
+    [
+      0,
+      0,
+      216,
+      640
+    ],
+    [
+      0,
+      0,
+      216,
+      640
+    ],
+    [
+      17,
+      66,
+      13,
+      44
+    ],
+    [
+      0,
+      0,
+      216,
+      640
+    ],
+    [
+      0,
+      0,
+      216,
+      640
+    ],
+    [
+      0,
+      557,
+      360,
+      83
+    ],
+    [
+      0,
+      557,
+      360,
+      83
+    ]
+  ],
+  "emailNavigations": [
+    "https://mail.qq.com/"
+  ],
+  "remoteInputs": [
+    "CLIENT_AWAKE_STATE,1",
+    "START_AUDIO",
+    "cr"
+  ],
+  "requests": [
+    "/",
+    "/src/selkies-paste-config.js",
+    "/src/selkies-runtime-config.js",
+    "/src/selkies-uploader-bridge.js",
+    "/src/selkies-preferences.js",
+    "/src/selkies-stream-health.js",
+    "/src/selkies-ime-position.js",
+    "/src/selkies-aggregate.js",
+    "/src/selkies-runtime-overrides.js",
+    "/src/selkies-video-preferences.js",
+    "/src/selkies-hevc.js",
+    "/src/selkies-av1.js",
+    "/src/selkies-dock-download.js",
+    "/src/selkies-runtime-cleanups.js",
+    "/src/selkies-paste-image.js",
+    "/src/selkies-canvas-rendering.js",
+    "/assets/index-CzFxBFXa.js",
+    "/assets/index-BfqkCnaC.css",
+    "/src/selkies-typography.css",
+    "/src/selkies-aggregate.css",
+    "/wechat-icon.png",
+    "/qq-icon.png",
+    "/api/preferences",
+    "/icon.png",
+    "/auth/session",
+    "/api/notifications/activity",
+    "/api/container-sleep/activity",
+    "/api/container-sleep/status",
+    "/api/notifications/state",
+    "/api/notifications/pull",
+    "/api/local-link/pull",
+    "/api/dock-download/geometry",
+    "/api/notifications/aggregate"
+  ]
+}

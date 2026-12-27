@@ -167,6 +167,7 @@
   var pendingUnreadClearApp = "";
   var pendingUnreadClearExpiresAt = 0;
   var activeUnreadClearRequest = null;
+  var aggregateUnreadTimer = null;
   var activeUnreadClearLastAt = 0;
   var qqUnread = false;
   var wechatUnread = false;
@@ -1216,6 +1217,7 @@
   }
 
   function scheduleAutoSplitForPinSession(delayMs) {
+    if (window.selkiesAggregate && (window.selkiesAggregate.enabled || window.selkiesAggregate.busy)) return;
     if (!autoSplitEntryPending || !autoSplitStateLoaded || !autoSplitEnabled) return;
     if (!WS_SESSION_ID || !WS_SESSION_EPOCH) return;
     var sessionKey = WS_SESSION_ID + "|" + String(WS_SESSION_EPOCH);
@@ -1226,6 +1228,7 @@
     }
     autoSplitTimer = window.setTimeout(function () {
       autoSplitTimer = null;
+      if (window.selkiesAggregate && (window.selkiesAggregate.enabled || window.selkiesAggregate.busy)) return;
       if (!autoSplitEntryPending || !autoSplitEnabled || staleSessionHandled) return;
       var currentSessionKey = WS_SESSION_ID + "|" + String(WS_SESSION_EPOCH);
       if (currentSessionKey !== sessionKey) {
@@ -2266,6 +2269,7 @@
   }
 
   function syncUnreadDockState() {
+    if (window.selkiesAggregate) window.selkiesAggregate.setUnread(wechatUnread, qqUnread);
     var shell = document.getElementById("selkies-bottom-action-dock-shell");
     if (!shell) return;
     var wechatButton = shell.querySelector('[data-dock-action="wechat-focus"]');
@@ -2296,6 +2300,10 @@
   }
 
   function focusUnreadApp(app) {
+    if (window.selkiesAggregate && window.selkiesAggregate.enabled) {
+      window.selkiesAggregate.select(app, false);
+      return;
+    }
     if (app === "wechat") {
       requestAppFocus("wechat");
       return;
@@ -2342,6 +2350,7 @@
   function shouldSkipUnreadClearEvent(event) {
     if (!event || !event.target || !event.target.closest) return false;
     if (event.target.closest("#selkies-bottom-action-dock-shell")) return true;
+    if (event.target.closest("#selkies-aggregate-rail,#selkies-notification-center")) return true;
     if (event.target.closest("#selkies-activity-layer")) return true;
     if (event.target.closest("#selkies-local-link-prompt")) return true;
     if (event.target.closest("#selkies-link-history-section")) return true;
@@ -2397,6 +2406,17 @@
     }
     if (!hasVisibleStreamSurface()) return;
     if (shouldSkipUnreadClearEvent(event)) return;
+    if (window.selkiesAggregate && window.selkiesAggregate.enabled) {
+      // A click can also land in a modal or an unrelated window. Let the
+      // remote pointer event arrive before checking the actual foreground.
+      if (event && event.type === "pointerdown") {
+        window.clearTimeout(aggregateUnreadTimer);
+        aggregateUnreadTimer = window.setTimeout(clearUnreadFromActiveRemoteApp, 360);
+      } else {
+        clearUnreadFromActiveRemoteApp();
+      }
+      return;
+    }
     if (pendingUnreadClearApp) {
       setUnreadState(pendingUnreadClearApp, false);
       clearPendingUnreadClearState();
@@ -2511,6 +2531,7 @@
 
   function applyNotificationBridgeState(payload) {
     if (!payload || !payload.ok) return;
+    if (payload.aggregate && window.selkiesAggregate) window.selkiesAggregate.sync(payload.aggregate);
     var mode = String(payload.mode || "internal").toLowerCase();
     notificationPassthroughEnabled = mode === "passthrough";
     setStoredValue("notification_passthrough_enabled", notificationPassthroughEnabled);
@@ -3271,13 +3292,21 @@
     var poll = function () {
       if (!window.fetch || notificationPollInFlight) return;
       notificationPollInFlight = true;
+      var revision = window.selkiesAggregate && window.selkiesAggregate.revision;
+      var knownAggregate = Number.isSafeInteger(revision) && revision >= 0 ? "&aggregate_revision=" + revision : "";
+      var pollHeaders = { "X-Requested-With": "XMLHttpRequest" };
+      if (knownAggregate && window.selkiesAggregate.enabled) {
+        pollHeaders["X-Selkies-Avatar-Revision"] = String(revision);
+      }
+      var covered = window.selkiesAggregate && window.selkiesAggregate.covered;
+      if (covered === "wechat" || covered === "qq") knownAggregate += "&aggregate_covered=" + covered;
       window
-        .fetch(notificationApiPath("pull?since=" + encodeURIComponent(String(notificationCursor || 0))), {
+        .fetch(notificationApiPath("pull?since=" + encodeURIComponent(String(notificationCursor || 0)) + knownAggregate), {
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
           signal: AbortSignal.timeout(5000),
-          headers: { "X-Requested-With": "XMLHttpRequest" }
+          headers: pollHeaders
         })
         .then(function (response) {
           if (!response.ok) return null;
@@ -3285,6 +3314,7 @@
         })
         .then(function (payload) {
           if (!payload || !payload.ok) return;
+          if (payload.aggregate && window.selkiesAggregate) window.selkiesAggregate.sync(payload.aggregate);
           if (payload.reset_required) {
             notificationCursor = 0;
             setStoredValue(notificationCursorKey, notificationCursor);
@@ -3308,7 +3338,16 @@
         });
     };
     poll();
-    notificationPollTimer = window.setInterval(poll, 1200);
+    // Keep the desktop cadence and the single in-flight request invariant.
+    // Only visible chat lists need a midpoint update for reordered rows.
+    notificationPollTimer = window.setInterval(function () {
+      poll();
+      if (!document.hidden && window.selkiesAggregate && window.selkiesAggregate.enabled) {
+        window.setTimeout(function () {
+          if (!document.hidden && window.selkiesAggregate.enabled) poll();
+        }, 600);
+      }
+    }, 1200);
   }
 
   function executeWechatAudioNotificationTest() {
@@ -4291,6 +4330,7 @@
     "selkies-local-link-prompt",
     "selkies-adaptive-sleep-overlay",
     "selkies-bottom-action-dock-shell",
+    "selkies-aggregate-rail",
     "selkies-sidebar-toolbox-group",
     "selkies-dynamic-latency-section",
     "selkies-debug-tools-section",
@@ -4397,7 +4437,7 @@
     if (
       element.closest &&
       element.closest(
-        "#selkies-activity-layer,#selkies-local-link-prompt,#selkies-link-history-section,#selkies-dynamic-latency-section,#selkies-bottom-action-dock-shell,[data-dock-action]"
+        "#selkies-activity-layer,#selkies-local-link-prompt,#selkies-link-history-section,#selkies-dynamic-latency-section,#selkies-bottom-action-dock-shell,#selkies-aggregate-rail,[data-dock-action]"
       )
     ) {
       return true;
@@ -4528,6 +4568,10 @@
   }
 
   function toggleSidebarDrawer() {
+    if (closeAggregateTools) {
+      closeAggregateTools();
+      return true;
+    }
     var sidebar = findMainSidebarElement();
     if (sidebar && sidebar.classList) {
       sidebar.classList.toggle("is-open");
@@ -4539,6 +4583,79 @@
       return true;
     }
     return false;
+  }
+
+  // Use the dashboard's real sidebar and toolbox. Its ordinary toggle keeps
+  // the last scroll position; the aggregate gear specifically asks for tools.
+  var closeAggregateTools = null;
+  function openAggregateTools(trigger) {
+    if (closeAggregateTools) return true;
+    var sidebar = document.querySelector(".sidebar") || findMainSidebarElement();
+    if (!sidebar) return false;
+    var handle = document.querySelector(".toggle-handle");
+    var useHandle = !sidebar.classList.contains("is-open") && handle && isElementVisible(handle);
+    if (useHandle) handle.click();
+    else sidebar.classList.add("is-open");
+    window.requestAnimationFrame(function () {
+      if (!sidebar.isConnected || closeAggregateTools) return;
+      // Some builds don't bind a click handler to the dashboard handle.
+      if (!sidebar.classList.contains("is-open")) {
+        useHandle = false;
+        sidebar.classList.add("is-open");
+      }
+      renderDebugToolsSection();
+      var section = document.getElementById("selkies-debug-tools-section");
+      if (!section || !sidebar.contains(section)) return;
+      var summary = section.querySelector(".selkies-link-summary");
+      if (summary.getAttribute("aria-expanded") !== "true") summary.click();
+      var close = document.createElement("button");
+      close.type = "button";
+      close.dataset.debugToolsClose = "";
+      close.title = "关闭妙妙小工具";
+      close.setAttribute("aria-label", close.title);
+      close.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>';
+      summary.parentElement.appendChild(close);
+      function finish(restoreFocus) {
+        observer.disconnect();
+        window.removeEventListener("keydown", onEscape, true);
+        window.removeEventListener("pointerdown", onOutside, true);
+        close.remove();
+        closeAggregateTools = null;
+        if (restoreFocus) window.requestAnimationFrame(function () {
+          var fallback = window.selkiesAggregate.enabled ? '[data-aggregate-action="expand"]' :
+            '[data-dock-action="aggregate-toggle"]';
+          var target = isElementVisible(trigger) ? trigger : document.querySelector(fallback);
+          if (target) target.focus({ preventScroll: true });
+        });
+      }
+      function dismiss(restoreFocus) {
+        if (useHandle && handle.isConnected && sidebar.classList.contains("is-open")) handle.click();
+        sidebar.classList.remove("is-open");
+        finish(restoreFocus !== false);
+      }
+      function onEscape(event) {
+        if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        dismiss();
+      }
+      function onOutside(event) {
+        if (sidebar.contains(event.target) || handle?.contains(event.target)) return;
+        sidebarAutoCollapseLockUntil = Date.now() + 360;
+        dismiss(false);
+      }
+      var observer = new MutationObserver(function () {
+        if (!sidebar.classList.contains("is-open")) finish(false);
+      });
+      observer.observe(sidebar, { attributes: true, attributeFilter: ["class"] });
+      closeAggregateTools = dismiss;
+      close.addEventListener("click", function () { dismiss(); });
+      window.addEventListener("keydown", onEscape, true);
+      window.addEventListener("pointerdown", onOutside, true);
+      section.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+      summary.focus({ preventScroll: true });
+    });
+    return true;
   }
 
   function bindSidebarKeyboardShortcut() {
@@ -5156,58 +5273,101 @@
   }
 
   function bindFileTransferActivity() {
-    function transferKey(direction, name) {
+    var UPLOAD_IDLE_MS = 90000;
+    var retiredUploads = new Map();
+
+    function transferKey(direction, name, localId) {
+      if (localId) return "http-upload:" + localId;
       return String(direction || "upload") + ":" + String(name || "unnamed");
     }
 
-    function getManagedFileTransfer(name, direction) {
-      return managedFileTransfers[transferKey(direction, name)] || null;
-    }
-
-    function setManagedFileTransfer(state) {
-      if (!state) return null;
-      managedFileTransfers[transferKey(state.direction, state.fileName)] = state;
-      return state;
+    function rememberUpload(key, status, receivedBytes) {
+      retiredUploads.set(key, { status: status, receivedBytes: receivedBytes || 0 });
+      if (retiredUploads.size > 160) retiredUploads.delete(retiredUploads.keys().next().value);
     }
 
     function clearManagedFileTransfer(state) {
-      if (!state) return;
-      delete managedFileTransfers[transferKey(state.direction, state.fileName)];
+      if (!state || managedFileTransfers[state.key] !== state) return;
+      state.active = false;
+      cancelManagedTransferCompletion(state);
+      if (state.idleTimer) window.clearTimeout(state.idleTimer);
+      if (state.direction === "upload") rememberUpload(state.key, state.status, state.receivedBytes);
+      delete managedFileTransfers[state.key];
+      if (state.onRetire) state.onRetire();
+      if (state.transport !== "http-sidecar" && !hasActiveFileTransfer(true)) {
+        setHighLoadState(false, "file upload");
+      }
     }
 
-    function hasActiveFileTransfer() {
+    function hasActiveFileTransfer(legacyOnly) {
       var keys = Object.keys(managedFileTransfers);
       for (var i = 0; i < keys.length; i += 1) {
         var state = managedFileTransfers[keys[i]];
-        if (state && state.active) return true;
+        if (state && state.active && (!legacyOnly || state.transport !== "http-sidecar")) return true;
       }
       return false;
     }
 
     function getFileTransferTaskId(state) {
+      if (state.localId) return state.key;
       return (state.direction === "download" ? "download-" : "upload-") + String(state.fileName || "transfer");
     }
 
-    function releaseFileTransferBandwidth() {
-      if (hasActiveFileTransfer()) return;
-      setHighLoadState(false, "file upload");
+    // Repeated status messages with identical counters are not progress.
+    // This timer only retires stale UI, never cancels a slow network request.
+    function trackUploadProgress(state) {
+      if (state.sentBytes > state.lastSent || state.receivedBytes > state.lastReceived) {
+        state.lastSent = state.sentBytes;
+        state.lastReceived = state.receivedBytes;
+        state.progressAt = Date.now();
+      }
+      if (state.idleTimer) return;
+      function checkProgress() {
+        if (managedFileTransfers[state.key] !== state || !state.active) return;
+        var remaining = UPLOAD_IDLE_MS - (Date.now() - state.progressAt);
+        if (remaining > 0) {
+          state.idleTimer = window.setTimeout(checkProgress, remaining);
+          return;
+        }
+        state.status = "stalled";
+        clearManagedFileTransfer(state);
+        setActivityTask(getFileTransferTaskId(state), {
+          title: "\u4e0a\u4f20\u7ed3\u679c\u5f85\u786e\u8ba4",
+          detail: state.fileName + " \u8d85\u8fc7 90 \u79d2\u672a\u6536\u5230\u65b0\u8fdb\u5ea6\uff0c\u8bf7\u67e5\u770b\u4e0a\u4f20\u7ed3\u679c\u3002",
+          phase: "\u7b49\u5f85\u786e\u8ba4",
+          kind: "info",
+          progress: null,
+          indeterminate: false,
+          priority: 20,
+          expiresAt: Date.now() + 6000
+        });
+      }
+      state.idleTimer = window.setTimeout(checkProgress, UPLOAD_IDLE_MS);
     }
 
-    function ensureManagedFileTransfer(name, size, direction) {
+    function ensureManagedFileTransfer(name, size, direction, localId) {
       var fileName = String(name || "\u6587\u4ef6\u4f20\u8f93");
-      var key = transferKey(direction, fileName);
+      var key = transferKey(direction, fileName, localId);
+      retiredUploads.delete(key);
       var state = managedFileTransfers[key];
       if (state) {
         if (size && !state.totalBytes) state.totalBytes = Number(size) || 0;
         return state;
       }
       state = {
+        key: key,
+        localId: localId,
+        transport: localId ? "http-sidecar" : "",
         direction: String(direction || "upload"),
         fileName: fileName,
         totalBytes: Math.max(0, Number(size) || 0),
         sentBytes: 0,
         receivedBytes: 0,
         active: true,
+        progressAt: Date.now(),
+        lastSent: 0,
+        lastReceived: 0,
+        idleTimer: null,
         transportAware: false,
         serverAware: false,
         status: "start",
@@ -5229,10 +5389,11 @@
     }
 
     function scheduleManagedTransferCompletion(state, delayMs) {
-      if (!state) return;
+      if (!state || (state.direction === "upload" && state.status !== "done")) return;
       cancelManagedTransferCompletion(state);
       state.completionTimer = window.setTimeout(function () {
         state.completionTimer = null;
+        if (managedFileTransfers[state.key] !== state) return;
         state.active = false;
         completeActivityTask(
           getFileTransferTaskId(state),
@@ -5241,12 +5402,12 @@
           2600
         );
         clearManagedFileTransfer(state);
-        releaseFileTransferBandwidth();
       }, Math.max(250, delayMs || 900));
     }
 
     function renderManagedFileTransfer(state) {
-      if (!state) return;
+      if (!state || managedFileTransfers[state.key] !== state) return;
+      if (state.direction === "upload" && state.active && state.status !== "done") trackUploadProgress(state);
       var taskId = getFileTransferTaskId(state);
       var totalBytes = Math.max(0, Number(state.totalBytes) || 0);
       var sentBytes = Math.max(0, Number(state.sentBytes) || 0);
@@ -5263,12 +5424,16 @@
         if (progress !== null && state.direction === "upload") {
           progress = Math.min(progress, state.serverAware ? 99 : 90);
         }
+      } else if (state.status === "retrying") {
+        title = "\u6b63\u5728\u91cd\u8bd5\u4e0a\u4f20";
+        phase = state.errorMessage || "\u7b49\u5f85\u91cd\u8bd5";
       } else if (state.status === "finalizing") {
-        phase = state.direction === "download" ? "\u6d4f\u89c8\u5668\u6536\u5c3e" : "\u8fdc\u7aef\u5199\u5165\u4e2d";
-        progress = progress === null ? 96 : Math.max(progress, 96);
+        phase = state.direction === "download" ? "\u6d4f\u89c8\u5668\u6536\u5c3e" : "\u7b49\u5f85\u8fdc\u7aef\u786e\u8ba4";
+        progress = progress === null ? 96 : Math.min(99, Math.max(progress, 96));
         indeterminate = false;
       } else if (state.status === "done") {
         phase = state.direction === "download" ? "\u4e0b\u8f7d\u5b8c\u6210" : "\u8fdc\u7aef\u5df2\u5199\u5165";
+        title = state.direction === "download" ? "\u4e0b\u8f7d\u5b8c\u6210" : "\u4e0a\u4f20\u5b8c\u6210";
         progress = 100;
         indeterminate = false;
       } else if (state.status === "error") {
@@ -5290,12 +5455,12 @@
       }
 
       if (state.direction === "upload") {
-        detail =
-          state.fileName +
-          (totalBytes ? " (" + formatBytes(totalBytes) + ")" : "") +
-          (isRecentlyInteractive(1800)
-            ? "\uff0c\u68c0\u6d4b\u5230\u4ea4\u4e92\uff0c\u4e0a\u4f20\u6b63\u5728\u4e3a\u64cd\u4f5c\u54cd\u5e94\u8ba9\u51fa\u5e26\u5bbd\u3002"
-            : "\uff0c\u540e\u53f0\u4e0a\u4f20\u7ee7\u7eed\uff0c\u4f46\u4e0d\u4f1a\u4e3b\u52a8\u8ba9\u89c6\u9891\u8fdb\u5165\u95f2\u7f6e\u9650\u5e27\u3002");
+        detail = state.fileName + (totalBytes ? " (" + formatBytes(totalBytes) + ")" : "");
+        if (state.status === "progress" && totalBytes > 0) {
+          detail += " \u00b7 " + Math.min(99, Math.floor(measuredBytes / totalBytes * 100)) + "%";
+        } else {
+          detail += " \u00b7 " + phase;
+        }
       }
 
       setActivityTask(taskId, {
@@ -5306,63 +5471,70 @@
         progress: progress,
         indeterminate: indeterminate,
         priority: 80,
+        expiresAt: 0,
         startedAt: state.startedAt,
         meta: totalBytes ? formatBytes(measuredBytes) + " / " + formatBytes(totalBytes) : ""
       });
     }
 
-    function markManagedTransferError(name, message, direction) {
-      var state = getManagedFileTransfer(name, direction) || ensureManagedFileTransfer(name, 0, direction);
+    function markManagedTransferError(name, message, direction, localId) {
+      var state = ensureManagedFileTransfer(name, 0, direction, localId);
       cancelManagedTransferCompletion(state);
       state.active = false;
       state.status = "error";
       state.errorMessage = String(message || state.fileName);
       renderManagedFileTransfer(state);
       clearManagedFileTransfer(state);
-      releaseFileTransferBandwidth();
     }
 
     function applyManagedUploadStatus(payload) {
       if (!payload || typeof payload !== "object") return;
       var name = String(payload.fileName || payload.name || "\u6587\u4ef6\u4f20\u8f93");
-      var state = ensureManagedFileTransfer(name, payload.fileSize || payload.totalBytes, "upload");
-      if (payload.transport === "http-sidecar") state.transport = "http-sidecar";
-      var totalBytes = Math.max(state.totalBytes || 0, Number(payload.fileSize || payload.totalBytes) || 0);
+      var localId = payload.transport === "http-sidecar" ? String(payload.localId || "") : "";
+      var key = transferKey("upload", name, localId);
+      var status = payload.status;
+      var existing = managedFileTransfers[key];
+      var retired = retiredUploads.get(key);
       var receivedBytes = Math.max(0, Number(payload.receivedBytes || payload.bytesReceived) || 0);
-      cancelManagedTransferCompletion(state);
+
+      // Never create active transfers from queue history or inactive rows.
+      if (["queued", "paused", "cancelled", "needs-file"].indexOf(status) >= 0) {
+        if (existing) {
+          existing.status = status;
+          clearManagedFileTransfer(existing);
+        }
+        if (status === "queued") retiredUploads.delete(key);
+        else rememberUpload(key, status, receivedBytes);
+        removeActivityTask(getFileTransferTaskId({ key: key, localId: localId, fileName: name }));
+        return;
+      }
+      if (["start", "progress", "retrying", "finalizing", "done", "error"].indexOf(status) < 0) return;
+      if (retired && status !== "start") {
+        if (retired.status !== "stalled") return;
+        if (status !== "done" && status !== "error" && receivedBytes <= retired.receivedBytes) return;
+      }
+      if (status === "error") {
+        markManagedTransferError(name, payload.message || "\u4e0a\u4f20\u672a\u5b8c\u6210\u3002", "upload", localId);
+        return;
+      }
+
+      var state = ensureManagedFileTransfer(name, payload.fileSize || payload.totalBytes, "upload", localId);
+      if (payload.transport === "http-sidecar") state.transport = "http-sidecar";
       state.serverAware = true;
-      state.totalBytes = totalBytes;
-      state.receivedBytes = Math.max(state.receivedBytes || 0, receivedBytes);
-
-      if (payload.status === "start") {
-        state.active = true;
-        state.status = "start";
-        state.receivedBytes = 0;
-        if (state.transport !== "http-sidecar") setHighLoadState(true, "file upload");
+      state.totalBytes = Math.max(state.totalBytes, Number(payload.fileSize || payload.totalBytes) || 0);
+      state.receivedBytes = status === "start" ? receivedBytes : Math.max(state.receivedBytes, receivedBytes);
+      state.status = status;
+      state.errorMessage = String(payload.message || "");
+      if (status === "done") {
+        if (state.totalBytes > 0) state.receivedBytes = state.totalBytes;
         renderManagedFileTransfer(state);
+        clearManagedFileTransfer(state);
+        completeActivityTask(getFileTransferTaskId(state), name + " \u4e0a\u4f20\u5b8c\u6210\u3002", "success", 2600);
         return;
       }
 
-      if (payload.status === "progress") {
-        state.active = true;
-        state.status = "progress";
-        if (state.transport !== "http-sidecar") setHighLoadState(true, "file upload");
-        renderManagedFileTransfer(state);
-        return;
-      }
-
-      if (payload.status === "done") {
-        state.active = true;
-        state.status = "done";
-        if (totalBytes > 0) state.receivedBytes = totalBytes;
-        renderManagedFileTransfer(state);
-        scheduleManagedTransferCompletion(state, 550);
-        return;
-      }
-
-      if (payload.status === "error") {
-        markManagedTransferError(name, payload.message || "\u4e0a\u4f20\u672a\u5b8c\u6210\u3002", "upload");
-      }
+      if (state.transport !== "http-sidecar") setHighLoadState(true, "file upload");
+      renderManagedFileTransfer(state);
     }
 
     window.__selkiesHasActiveFileTransfer = hasActiveFileTransfer;
@@ -5377,6 +5549,8 @@
       if (!data || data.type !== "fileUpload" || !data.payload) return;
       var payload = data.payload || {};
       var name = String(payload.fileName || "\u6587\u4ef6\u4f20\u8f93");
+      if (["start", "progress", "end", "error"].indexOf(payload.status) < 0) return;
+      if (payload.status !== "start" && retiredUploads.has(transferKey("upload", name))) return;
       var state = ensureManagedFileTransfer(name, payload.fileSize, "upload");
       if (payload.status === "start") {
         cancelManagedTransferCompletion(state);
@@ -5388,7 +5562,7 @@
         return;
       }
       if (payload.status === "progress") {
-        if (!state.transportAware && state.totalBytes > 0) {
+        if (!state.transportAware) {
           state.status = "progress";
           state.sentBytes = Math.max(state.sentBytes, Math.round(state.totalBytes * clamp(Number(payload.progress) || 0, 0, 95) / 100));
           renderManagedFileTransfer(state);
@@ -5397,9 +5571,10 @@
       }
       if (payload.status === "end") {
         if (!state.transportAware) {
+          // A local "end" only means the browser has handed off its bytes.
+          // Wait for FILE_UPLOAD_STATUS:done before reporting success.
           state.status = "finalizing";
           renderManagedFileTransfer(state);
-          scheduleManagedTransferCompletion(state, 900);
         }
         return;
       }
@@ -5591,10 +5766,13 @@
           queue: [],
           flushing: false,
           uploadState: null,
-          pendingEndMessage: null
+          pending: new Set()
         };
         fileTransferSockets.set(socket, state);
         registerUploadTransportState(state);
+        socket.addEventListener("close", function () {
+          failSocketUploads(state, "\u4e0a\u4f20\u901a\u9053\u5df2\u65ad\u5f00\uff0c\u672a\u80fd\u786e\u8ba4\u4e0a\u4f20\u7ed3\u679c\u3002");
+        }, { once: true });
       }
       return state;
     }
@@ -5618,84 +5796,52 @@
 
     var originalSend = window.WebSocket.prototype.send;
 
-    function flushUploadQueue(socket, transportState) {
-      if (!transportState || transportState.flushing) return;
+    function failSocketUploads(transportState, message) {
+      transportState.queue = [];
+      transportState.flushing = false;
+      transportState.uploadState = null;
+      transportState.pending.forEach(function (upload) {
+        if (upload.active) window.__selkiesMarkManagedTransferError(upload.fileName, message, "upload");
+      });
+      transportState.pending.clear();
+    }
+
+    // START, chunks and END share a FIFO. The native picker begins the next
+    // file as soon as send(END) returns, even when chunks are still throttled.
+    function queueUploadFrame(transportState, upload, kind, payload) {
+      transportState.queue.push({ upload: upload, kind: kind, payload: payload });
+      if (transportState.flushing) return;
       transportState.flushing = true;
 
       function step() {
-        if (!transportState) return;
-        if (socket.readyState !== window.WebSocket.OPEN) {
-          transportState.queue = [];
-          transportState.pendingEndMessage = null;
-          transportState.flushing = false;
-          if (transportState.uploadState && typeof window.__selkiesMarkManagedTransferError === "function") {
-            window.__selkiesMarkManagedTransferError(
-              transportState.uploadState.fileName,
-              "\u4e0a\u4f20\u901a\u9053\u5df2\u65ad\u5f00\u3002",
-              "upload"
-            );
+        var socket = transportState.socket;
+        while (transportState.queue.length) {
+          if (socket.readyState !== window.WebSocket.OPEN) {
+            failSocketUploads(transportState, "\u4e0a\u4f20\u901a\u9053\u5df2\u65ad\u5f00\uff0c\u672a\u80fd\u786e\u8ba4\u4e0a\u4f20\u7ed3\u679c\u3002");
+            return;
           }
-          transportState.uploadState = null;
-          return;
-        }
-
-        if (transportState.queue.length) {
-          var chunk = transportState.queue.shift();
+          var frame = transportState.queue.shift();
           try {
-            originalSend.call(socket, chunk);
+            originalSend.call(socket, frame.payload);
           } catch (_err) {
-            transportState.queue = [];
-            transportState.pendingEndMessage = null;
-            transportState.flushing = false;
-            if (transportState.uploadState && typeof window.__selkiesMarkManagedTransferError === "function") {
-              window.__selkiesMarkManagedTransferError(
-                transportState.uploadState.fileName,
-                "\u4e0a\u4f20\u5206\u7247\u53d1\u9001\u5931\u8d25\u3002",
-                "upload"
-              );
-            }
-            transportState.uploadState = null;
+            failSocketUploads(transportState, "\u4e0a\u4f20\u6570\u636e\u53d1\u9001\u5931\u8d25\u3002");
             return;
           }
-          if (transportState.uploadState) {
-            transportState.uploadState.transportAware = true;
-            transportState.uploadState.status = "progress";
-            transportState.uploadState.sentBytes += Math.max(0, chunk.byteLength - 1);
-            if (typeof window.__selkiesRenderManagedFileTransfer === "function") {
-              window.__selkiesRenderManagedFileTransfer(transportState.uploadState);
+          var current = frame.upload;
+          if (frame.kind === "chunk") {
+            if (current.active) {
+              current.status = "progress";
+              current.sentBytes += Math.max(0, frame.payload.byteLength - 1);
+              window.__selkiesRenderManagedFileTransfer(current);
             }
-          }
-          window.setTimeout(step, getUploadFlushDelayMs());
-          return;
-        }
-
-        if (transportState.pendingEndMessage) {
-          try {
-            originalSend.call(socket, transportState.pendingEndMessage);
-          } catch (_err2) {
-            if (transportState.uploadState && typeof window.__selkiesMarkManagedTransferError === "function") {
-              window.__selkiesMarkManagedTransferError(
-                transportState.uploadState.fileName,
-                "\u4e0a\u4f20\u5b8c\u6210\u4fe1\u53f7\u53d1\u9001\u5931\u8d25\u3002",
-                "upload"
-              );
-            }
-            transportState.pendingEndMessage = null;
-            transportState.uploadState = null;
-            transportState.flushing = false;
+            window.setTimeout(step, getUploadFlushDelayMs());
             return;
           }
-          if (transportState.uploadState) {
-            transportState.uploadState.status = "finalizing";
-            if (typeof window.__selkiesRenderManagedFileTransfer === "function") {
-              window.__selkiesRenderManagedFileTransfer(transportState.uploadState);
-            }
+          if (frame.kind === "end" && current.active) {
+            current.status = "finalizing";
+            window.__selkiesRenderManagedFileTransfer(current);
           }
-          transportState.pendingEndMessage = null;
-          transportState.flushing = false;
-          return;
         }
-
         transportState.flushing = false;
       }
 
@@ -5717,35 +5863,40 @@
           var uploadName = parts.length > 1 ? parts[1] : "\u6587\u4ef6\u4f20\u8f93";
           var uploadSize = parts.length > 2 ? parseInt(parts[2], 10) : 0;
           if (typeof window.__selkiesEnsureManagedFileTransfer === "function") {
-            transportState.uploadState = window.__selkiesEnsureManagedFileTransfer(uploadName, uploadSize, "upload");
-            transportState.uploadState.transportAware = true;
-            transportState.uploadState.serverAware = false;
-            transportState.uploadState.status = "start";
-            transportState.uploadState.sentBytes = 0;
-            transportState.uploadState.receivedBytes = 0;
-            if (typeof window.__selkiesRenderManagedFileTransfer === "function") {
-              window.__selkiesRenderManagedFileTransfer(transportState.uploadState);
-            }
+            var upload = window.__selkiesEnsureManagedFileTransfer(uploadName, uploadSize, "upload");
+            transportState.uploadState = upload;
+            transportState.pending.add(upload);
+            upload.onRetire = function () {
+              transportState.pending.delete(upload);
+              // Expiring a banner must not bypass the queue on a slow socket.
+              if (upload.status !== "stalled" && transportState.uploadState === upload) {
+                transportState.uploadState = null;
+              }
+            };
+            upload.transportAware = true;
+            upload.serverAware = false;
+            upload.status = "start";
+            upload.sentBytes = 0;
+            upload.receivedBytes = 0;
+            window.__selkiesRenderManagedFileTransfer(upload);
+            queueUploadFrame(transportState, upload, "start", payload);
+            return;
           }
           return originalSend.call(this, payload);
         }
         if (payload.indexOf("FILE_UPLOAD_END:") === 0 && transportState.uploadState) {
-          transportState.pendingEndMessage = payload;
-          flushUploadQueue(this, transportState);
+          queueUploadFrame(transportState, transportState.uploadState, "end", payload);
+          transportState.uploadState = null;
           return;
         }
         if (payload.indexOf("FILE_UPLOAD_ERROR:") === 0 && transportState.uploadState) {
-          if (typeof window.__selkiesMarkManagedTransferError === "function") {
-            window.__selkiesMarkManagedTransferError(
-              transportState.uploadState.fileName,
-              payload,
-              "upload"
-            );
-          }
-          transportState.queue = [];
-          transportState.pendingEndMessage = null;
-          transportState.uploadState = null;
-          transportState.flushing = false;
+          var failed = transportState.uploadState;
+          transportState.queue = transportState.queue.filter(function (frame) {
+            return frame.upload !== failed || frame.kind === "start";
+          });
+          queueUploadFrame(transportState, failed, "error", payload);
+          window.__selkiesMarkManagedTransferError(failed.fileName, payload, "upload");
+          return;
         }
         return originalSend.call(this, payload);
       }
@@ -5762,8 +5913,7 @@
       if (!view.length || view[0] !== 1) {
         return originalSend.call(this, payload);
       }
-      transportState.queue.push(bytes);
-      flushUploadQueue(this, transportState);
+      queueUploadFrame(transportState, transportState.uploadState, "chunk", bytes);
     };
 
     window.WebSocket.prototype.__selkiesFileTransferWrapped = true;
@@ -6019,6 +6169,7 @@
 
     function handleKeydown(event) {
       if (isSeenOrMark(seenKeydownEvents, event, "__selkiesClipboardKeydownSeen")) return;
+      if (event.target?.closest?.("#selkies-aggregate-rail .aggregate-search")) return;
       var bucket = getModifierGestureBucket(event);
       if (bucket) {
         if (!event.repeat) {
@@ -6970,19 +7121,23 @@
     section.id = "selkies-debug-tools-section";
     section.className = "selkies-link-sidebar allow-native-input";
     section.innerHTML =
-      '<details class="selkies-link-details">' +
-      '<summary class="selkies-link-summary">' +
+      '<div class="selkies-link-details">' +
+      '<button type="button" class="selkies-link-summary" aria-controls="selkies-debug-groups" aria-expanded="false">' +
       '<span class="selkies-link-sidebar-title">\u5999\u5999\u5c0f\u5de5\u5177</span>' +
       '<span class="selkies-link-summary-meta">4 组设置</span>' +
-      "</summary>" +
-      '<div class="selkies-link-details-body">' +
+      "</button>" +
+      '<div class="selkies-mode-pill" role="radiogroup" aria-label="显示模式" aria-orientation="horizontal">' +
+      '<button type="button" role="radio" data-debug-mode="desktop" title="切换到桌面模式">桌面</button>' +
+      '<button type="button" role="radio" data-debug-mode="aggregate" title="切换到聚合模式">聚合</button>' +
+      "</div>" +
+      '<div id="selkies-debug-groups" class="selkies-link-details-body" hidden>' +
       '<div class="selkies-repair-tools-body">' +
       '<details class="selkies-tool-group" data-debug-group="interface" open>' +
       '<summary class="selkies-tool-group-summary"><span>界面与操作</span><span class="selkies-tool-group-hint">常用</span></summary>' +
       '<div class="selkies-tool-group-body">' +
       '<label class="selkies-tool-row"><span>\u81ea\u52a8\u5206\u5c4f</span><input type="checkbox" data-debug-toggle="auto-split"></label>' +
       '<label class="selkies-tool-row"><span>网速与往返延迟</span><input type="checkbox" data-debug-toggle="dock-network-monitor"></label>' +
-      '<label class="selkies-tool-row"><span>\u5e95\u90e8\u680f\u526a\u677f\u6309\u94ae</span><input type="checkbox" data-debug-toggle="bottom-clipboard-buttons"></label>' +
+      '<label class="selkies-tool-row"><span>工具栏剪贴板按钮</span><input type="checkbox" data-debug-toggle="bottom-clipboard-buttons"></label>' +
       '<label class="selkies-tool-row"><span>\u5feb\u6377 Bar \u4f4d\u7f6e</span><select data-debug-select="bottom-dock-position"><option value="bottom">\u5e95\u90e8</option><option value="top">\u9876\u90e8</option></select></label>' +
       "</div></details>" +
       '<details class="selkies-tool-group" data-debug-group="notifications">' +
@@ -7026,7 +7181,37 @@
       "</div></details>" +
       "</div>" +
       "</div>" +
-      "</details>";
+      "</div>";
+    // Keep the mode selector outside the collapsible settings. Buttons inside
+    // a native summary would also toggle its disclosure in some browsers.
+    var summary = section.querySelector(".selkies-link-summary");
+    var settings = section.querySelector("#selkies-debug-groups");
+    summary.addEventListener("click", function () {
+      settings.hidden = !settings.hidden;
+      summary.setAttribute("aria-expanded", String(!settings.hidden));
+    });
+    var modes = section.querySelectorAll("[data-debug-mode]");
+    function chooseMode(button) {
+      var controller = window.selkiesAggregate;
+      if (!controller || !controller.ready) return;
+      var enabled = button.dataset.debugMode === "aggregate";
+      if (controller.busy && (enabled || !controller.canLeave)) return;
+      if (enabled !== controller.enabled) controller.setMode(enabled);
+    }
+    modes.forEach(function (button, index) {
+      button.addEventListener("click", function () { chooseMode(button); });
+      button.addEventListener("keydown", function (event) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+        var key = event.key;
+        if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].indexOf(key) === -1) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat || button.getAttribute("aria-disabled") === "true") return;
+        var target = modes[key === "Home" ? 0 : key === "End" ? 1 : 1 - index];
+        target.focus({ preventScroll: true });
+        chooseMode(target);
+      });
+    });
     var groups = section.querySelectorAll("[data-debug-group]");
     for (var i = 0; i < groups.length; i += 1) {
       var group = groups[i];
@@ -7112,7 +7297,16 @@
     // Same reasoning as the dynamic-latency card: this runs every 6s and would
     // otherwise rewrite a dozen controls inside the sidebar list the user is
     // scrolling. Only touch the DOM when a value really moved.
+    var aggregate = window.selkiesAggregate;
+    var aggregated = !!(aggregate && aggregate.enabled);
+    var modeReady = !!(aggregate && aggregate.ready);
+    var modeBusy = !!(aggregate && aggregate.busy);
+    var canLeave = !!(aggregate && aggregate.canLeave);
     var debugSignature = [
+      aggregated ? "aggregate" : "desktop",
+      modeReady ? "1" : "0",
+      modeBusy ? "1" : "0",
+      canLeave ? "1" : "0",
       notificationPassthroughEnabled ? "1" : "0",
       notificationCenterEnabled ? "1" : "0",
       dockNetworkMonitorEnabled ? "1" : "0",
@@ -7135,6 +7329,16 @@
     var networkMonitorToggle = section.querySelector('[data-debug-toggle="dock-network-monitor"]');
     if (networkMonitorToggle) networkMonitorToggle.checked = dockNetworkMonitorEnabled;
     var autoSplitToggle = section.querySelector('[data-debug-toggle="auto-split"]');
+    var modePill = section.querySelector(".selkies-mode-pill");
+    modePill.setAttribute("aria-busy", String(!modeReady || modeBusy));
+    modePill.querySelectorAll("[data-debug-mode]").forEach(function (button) {
+      var selected = modeReady && (button.dataset.debugMode === "aggregate") === aggregated;
+      button.setAttribute("aria-checked", String(selected));
+      // Keep keyboard focus inside the toolbox during the round trip.
+      button.setAttribute("aria-disabled", String(!modeReady || (modeBusy && !canLeave)));
+      button.disabled = !modeReady;
+      button.tabIndex = selected ? 0 : -1;
+    });
     var legacyUploadToggle = section.querySelector('[data-debug-toggle="legacy-upload-fallback"]');
     var adaptiveSleepToggle = section.querySelector('[data-debug-toggle="adaptive-sleep"]');
     var adaptiveSleepIdleSelect = section.querySelector('[data-debug-select="adaptive-sleep-idle-seconds"]');
@@ -7156,6 +7360,7 @@
     }
     if (autoSplitToggle) {
       autoSplitToggle.checked = !!autoSplitEnabled;
+      autoSplitToggle.parentElement.setAttribute("data-hidden", aggregated ? "1" : "0");
     }
     if (legacyUploadToggle) {
       legacyUploadToggle.checked = !!legacyUploadFallbackEnabled;
@@ -7182,9 +7387,10 @@
     }
     if (bottomDockPositionSelect) {
       bottomDockPositionSelect.value = bottomActionDockPosition;
+      bottomDockPositionSelect.parentElement.setAttribute("data-hidden", aggregated ? "1" : "0");
     }
     if (idleFocusRow) {
-      idleFocusRow.setAttribute("data-hidden", notificationPassthroughEnabled ? "0" : "1");
+      idleFocusRow.setAttribute("data-hidden", notificationPassthroughEnabled && !aggregated ? "0" : "1");
     }
     if (idleFocusSelect) {
       idleFocusSelect.disabled = !notificationPassthroughEnabled;
@@ -7268,10 +7474,8 @@
         syncBottomActionSplitState();
         updateBottomActionDockVisibility();
         setActivityTask("bottom-clipboard-buttons-setting", {
-          title: bottomActionClipboardButtonsEnabled ? "\u5df2\u663e\u793a\u5e95\u90e8\u680f\u526a\u677f\u6309\u94ae" : "\u5df2\u9690\u85cf\u5e95\u90e8\u680f\u526a\u677f\u6309\u94ae",
-          detail: bottomActionClipboardButtonsEnabled
-            ? "\u9001\u526a\u677f\u548c\u6536\u526a\u677f\u5df2\u56de\u5230\u5e95\u90e8\u5feb\u6377\u680f\u3002"
-            : "\u5e95\u90e8\u5feb\u6377\u680f\u4ec5\u4fdd\u7559\u5fae\u4fe1\u3001\u5206\u5c4f\u3001QQ \u548c\u6298\u53e0\u6309\u94ae\u3002",
+          title: bottomActionClipboardButtonsEnabled ? "已显示工具栏剪贴板按钮" : "已隐藏工具栏剪贴板按钮",
+          detail: bottomActionClipboardButtonsEnabled ? "可在工具栏发送或接收剪贴板内容。" : "",
           kind: "success",
           progress: 100,
           indeterminate: false,
@@ -7696,6 +7900,7 @@
     shell.setAttribute("data-position", bottomActionDockPosition);
     var splitButton = shell.querySelector('[data-dock-action="split-toggle"]');
     if (splitButton) {
+      splitButton.setAttribute("aria-controls", "selkies-bottom-split-popover");
       splitButton.setAttribute("data-active", bottomActionSplitOpen ? "1" : "0");
       splitButton.setAttribute("aria-expanded", bottomActionSplitOpen ? "true" : "false");
     }
@@ -7770,6 +7975,18 @@
 
   function handleBottomDockAction(action) {
     if (!action) return;
+    var aggregate = window.selkiesAggregate;
+    if (aggregate && action === "aggregate-toggle") {
+      aggregate.toggle();
+      return;
+    }
+    if (aggregate && aggregate.enabled) {
+      if (action.indexOf("split-") === 0) return;
+      if (action === "wechat-focus" || action === "qq-focus") {
+        aggregate.select(action === "wechat-focus" ? "wechat" : "qq", true);
+        return;
+      }
+    }
     if (action === "client-to-remote") {
       setBottomActionSplitOpen(false);
       handleRemotePasteShortcut();
@@ -7864,6 +8081,7 @@
 
     shell = document.createElement("div");
     shell.id = "selkies-bottom-action-dock-shell";
+    shell.className = "allow-native-input";
     shell.setAttribute("data-visible", "0");
     shell.setAttribute("data-split-open", "0");
     shell.innerHTML =
@@ -7877,12 +8095,43 @@
       '<button type="button" class="selkies-bottom-dock-btn" data-tone="wechat" data-dock-action="wechat-focus">\u5fae\u4fe1</button>' +
       '<button type="button" class="selkies-bottom-dock-btn" data-tone="split" data-dock-action="split-toggle">\u5206\u5c4f</button>' +
       '<button type="button" class="selkies-bottom-dock-btn" data-tone="qq" data-dock-action="qq-focus">QQ</button>' +
+      '<button hidden type="button" class="selkies-bottom-dock-btn" data-dock-action="aggregate-toggle" title="进入聚合模式">聚合</button>' +
       '<button type="button" class="selkies-bottom-dock-btn" data-tone="receive" data-dock-action="remote-to-client">\u6536\u526a\u677f</button>' +
       '<button type="button" class="selkies-bottom-dock-btn" data-tone="collapse" data-dock-action="dock-collapse" aria-label="收纳快捷栏" title="收纳快捷栏">\u25bd</button>' +
       '<div id="selkies-dock-network-monitor" role="group" aria-label="网速与往返延迟"><span data-network="speed">-- KB/s</span><span data-network="latency">RTT -- ms</span></div>' +
       "</div>" +
       '<button type="button" id="selkies-bottom-dock-collapsed-toggle" data-dock-action="dock-expand" aria-label="展开快捷栏" title="展开快捷栏">\u25b3</button>';
     document.body.appendChild(shell);
+    if (window.selkiesAggregate) {
+      window.selkiesAggregate.init(shell, {
+        url: notificationApiPath("aggregate"),
+        settings: openAggregateTools,
+        before: function () {
+          noteUiInteraction();
+          clearPendingUnreadClearState();
+          window.clearTimeout(aggregateUnreadTimer);
+          setBottomActionSplitOpen(false);
+          renderDebugToolsSection();
+        },
+        changed: function () {
+          if (window.selkiesAggregate.enabled) {
+            // Keep the saved desktop preference intact, but don't let a
+            // delayed PIN-session timer overwrite a live aggregate layout.
+            autoSplitEntryPending = false;
+            window.clearTimeout(autoSplitTimer);
+            autoSplitTimer = null;
+            setBottomActionSplitOpen(false);
+          } else if (closeAggregateTools) closeAggregateTools();
+          renderDebugToolsSection();
+        },
+        notice: function (message, error) {
+          setActivityTask("aggregate-mode", {
+            title: message, kind: error ? "error" : "info", priority: 74,
+            progress: error ? null : 100, indeterminate: false, expiresAt: Date.now() + 2800
+          });
+        }
+      });
+    }
     syncBottomActionSplitState();
     renderDockNetworkMonitor();
     if (bottomActionDockCollapsed) {
@@ -7908,6 +8157,7 @@
     renderDockNetworkMonitor();
     var visible = hasVisibleStreamSurface();
     shell.setAttribute("data-visible", visible ? "1" : "0");
+    if (window.selkiesAggregate) window.selkiesAggregate.setVisible(visible);
     if (!visible && bottomActionSplitOpen) {
       setBottomActionSplitOpen(false);
     }
@@ -8084,7 +8334,7 @@
 
     document.addEventListener("pointerdown", function (event) {
       updateDynamicLatencyMousePosition(event);
-      clearUnreadOnPrimaryInteraction();
+      clearUnreadOnPrimaryInteraction(event);
       markInteraction("\u9f20\u6807\u6309\u4e0b");
     }, true);
     document.addEventListener("pointermove", function (event) {
@@ -8101,7 +8351,7 @@
     }, { capture: true, passive: true });
     document.addEventListener("keydown", function (event) {
       if (event && event.repeat) { noteFrontendInteraction(); return; }
-      clearUnreadOnPrimaryInteraction();
+      clearUnreadOnPrimaryInteraction(event);
       if (isFormLikeElement(event.target)) {
         markInteraction("\u6587\u672c\u8f93\u5165");
         return;
@@ -8180,6 +8430,14 @@
     } catch (_err) {
       return "";
     }
+  }
+
+  // The native QQ mail button can hand off a one-time sign-in URL. Keep the
+  // original destination only for the pending user action, never for replay.
+  function isPrivateQQLink(url) {
+    var parsed = new URL(url);
+    return /^https?:$/.test(parsed.protocol) &&
+      /(^|\.)(mail|ptlogin2|graph)\.qq\.com\.?$/i.test(parsed.hostname);
   }
 
   function getLocalLinkHistory() {
@@ -8339,6 +8597,7 @@
 
     prompt = document.createElement("div");
     prompt.id = "selkies-local-link-prompt";
+    prompt.className = "allow-native-input";
     prompt.innerHTML =
       '<div class="selkies-link-prompt-head">' +
       '<div class="selkies-link-prompt-title">\u5728\u672c\u673a\u6d4f\u89c8\u5668\u4e2d\u6253\u5f00\u94fe\u63a5</div>' +
@@ -8397,13 +8656,21 @@
       ts: parseTimestamp(event && event.ts) || Date.now()
     };
 
-    prompt.querySelector(".selkies-link-prompt-url").textContent = safeUrl;
-    prompt.querySelector(".selkies-link-prompt-meta").innerHTML =
-      "<span>\u6765\u6e90\uff1a" +
-      localLinkPendingEvent.source +
-      "</span><span>\u6536\u5230\u65f6\u95f4\uff1a" +
-      formatLocalLinkTime(localLinkPendingEvent.ts) +
-      "</span><span>15 \u79d2\u540e\u81ea\u52a8\u5173\u95ed</span>";
+    var privateLink = isPrivateQQLink(safeUrl);
+    var destination = new URL(safeUrl);
+    var mail = privateLink && /(^|\.)mail\.qq\.com\.?$/i.test(destination.hostname);
+    prompt.querySelector(".selkies-link-prompt-title").textContent = mail ? "在本机浏览器中打开 QQ 邮箱" : "在本机浏览器中打开链接";
+    prompt.querySelector('[data-action="dismiss"]').textContent = privateLink ? "取消" : "稍后处理";
+    prompt.querySelector(".selkies-link-prompt-url").textContent = privateLink
+      ? destination.origin + "（不保存到跳转历史）" : safeUrl;
+    var meta = prompt.querySelector(".selkies-link-prompt-meta");
+    meta.replaceChildren();
+    ["来源：" + localLinkPendingEvent.source, "收到时间：" + formatLocalLinkTime(localLinkPendingEvent.ts),
+      "15 秒后自动关闭"].forEach(function (text) {
+      var span = document.createElement("span");
+      span.textContent = text;
+      meta.appendChild(span);
+    });
     prompt.setAttribute("data-open", "1");
 
     if (localLinkPromptTimer) {
@@ -8572,6 +8839,10 @@
         source: String(event.source || "xdg-open"),
         ts: parseTimestamp(event.ts) || Date.now()
       };
+      if (isPrivateQQLink(safeUrl)) {
+        showLocalLinkPrompt(normalizedEvent);
+        continue;
+      }
       addLocalLinkHistoryEntry(normalizedEvent);
       recordNotificationCenterEvent(
         {
@@ -8642,7 +8913,7 @@
 
   function isFormLikeElement(target) {
     if (!target || !target.closest) return false;
-    return !!target.closest("input,textarea,select,button,summary,[contenteditable='true'],#selkies-local-link-prompt,#selkies-link-history-section,#selkies-font-attribution");
+    return !!target.closest("input,textarea,select,button,summary,[contenteditable='true'],#selkies-local-link-prompt,#selkies-link-history-section,#selkies-font-attribution,#selkies-aggregate-rail,#selkies-aggregate-backdrop");
   }
 
   function normalizeKeyboardAssist() {

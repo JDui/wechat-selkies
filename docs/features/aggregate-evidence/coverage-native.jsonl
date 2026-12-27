@@ -1,0 +1,10 @@
+{"event": "selected", "app": "wechat", "row": 2, "title": "许棠", "preview": "午间去看场地，我带色卡。", "pid": 753}
+{"event": "selected", "app": "wechat", "row": 2, "title": "许棠", "preview": "午间去看场地，我带色卡。", "pid": 753}
+{"event": "x11_window", "app": "wechat", "title": "Weixin", "window": "0x1800003", "pid": 753}
+{"event": "geometry", "app": "wechat", "rows": [{"title": "陈见山", "rect": [0, 61, 258, 66]}, {"title": "月湾展映筹备组", "rect": [0, 127, 258, 66]}, {"title": "许棠", "rect": [0, 193, 258, 66]}, {"title": "周日步行社", "rect": [0, 259, 258, 66]}]}
+{"event": "selected", "app": "wechat", "row": 1, "title": "月湾展映筹备组", "preview": "许棠：门票背面的路线图已经换好。", "pid": 753}
+{"event": "selected", "app": "qq", "row": 2, "title": "沈言初", "preview": "试映开场前会做一次耳返测试。", "pid": 773}
+{"event": "selected", "app": "qq", "row": 2, "title": "沈言初", "preview": "试映开场前会做一次耳返测试。", "pid": 773}
+{"event": "x11_window", "app": "qq", "title": "QQ", "window": "0x1c00003", "pid": 773}
+{"event": "geometry", "app": "qq", "rows": [{"title": "陈见山", "rect": [0, 61, 258, 66]}, {"title": "音轨工作台", "rect": [0, 127, 258, 66]}, {"title": "沈言初", "rect": [0, 193, 258, 66]}, {"title": "周六配音读本", "rect": [0, 259, 258, 66]}]}
+{"event": "selected", "app": "qq", "row": 0, "title": "陈见山", "preview": "片尾风声我压低了，听新版吧。", "pid": 773}

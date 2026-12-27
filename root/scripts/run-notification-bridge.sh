@@ -1,6 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
+source /scripts/desktop-accessibility.sh
+if desktop_accessibility_enabled; then
+    desktop_session_bus
+    # Stock Selkies enables system site packages. Older isolated virtualenvs
+    # still need access to the distribution's matching PyGObject bindings.
+    if ! python3 -c 'import gi' >/dev/null 2>&1; then
+        export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/usr/lib/python3/dist-packages"
+    fi
+fi
+
 NOTIFICATION_BRIDGE_LOG_PATH="${NOTIFICATION_BRIDGE_LOG_PATH:-/config/logs/notification-bridge.log}"
 NOTIFICATION_BRIDGE_RAW_LOG_PATH="${NOTIFICATION_BRIDGE_RAW_LOG_PATH:-/config/logs/notification-bridge-raw.log}"
 NOTIFICATION_BRIDGE_LOG_MAX_BYTES="${NOTIFICATION_BRIDGE_LOG_MAX_BYTES:-1048576}"

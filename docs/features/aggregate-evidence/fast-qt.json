@@ -1,0 +1,415 @@
+{
+  "qt": "5.15.13",
+  "catalog": {
+    "status": "supplemented",
+    "restored": true,
+    "catalog_count": 150,
+    "catalog_ms": 5501,
+    "restored_value": 0,
+    "initial_list_rect": [
+      61,
+      134,
+      300,
+      434
+    ],
+    "initial_frame_rect": [
+      61,
+      134,
+      900,
+      434
+    ],
+    "navigation_width": 314,
+    "indexed_navigation_width": 314,
+    "restore_seeks": [
+      {
+        "method": "seek",
+        "start_index": 138,
+        "target_index": 0,
+        "catalog_count": 150,
+        "restore_start": 0,
+        "acknowledged": true,
+        "ms": 230
+      }
+    ],
+    "collect_page_turns": 13
+  },
+  "cases": [
+    {
+      "target": "QT-140",
+      "locate_ms": 280,
+      "provider_calls": [
+        {
+          "method": "page",
+          "ms": 76,
+          "status": "ready",
+          "rows": [
+            "QT-001",
+            "QT-002",
+            "QT-003",
+            "QT-004",
+            "QT-005",
+            "QT-006",
+            "QT-007",
+            "QT-008",
+            "QT-009",
+            "QT-010",
+            "QT-011",
+            "QT-012"
+          ]
+        },
+        {
+          "method": "seek",
+          "start_index": 0,
+          "target_index": 139,
+          "catalog_count": 150,
+          "restore_start": null,
+          "acknowledged": true,
+          "ms": 37
+        },
+        {
+          "method": "page",
+          "ms": 79,
+          "status": "ready",
+          "rows": [
+            "QT-134",
+            "QT-135",
+            "QT-136",
+            "QT-137",
+            "QT-138",
+            "QT-139",
+            "QT-140",
+            "QT-141",
+            "QT-142",
+            "QT-143",
+            "QT-144",
+            "QT-145"
+          ]
+        },
+        {
+          "method": "page",
+          "ms": 77,
+          "status": "ready",
+          "rows": [
+            "QT-134",
+            "QT-135",
+            "QT-136",
+            "QT-137",
+            "QT-138",
+            "QT-139",
+            "QT-140",
+            "QT-141",
+            "QT-142",
+            "QT-143",
+            "QT-144",
+            "QT-145"
+          ]
+        }
+      ],
+      "original_value": 0,
+      "located_value": 133,
+      "background_changes": {
+        "active_window_changed": false,
+        "focus_window_changed": false,
+        "pointer_changed": false,
+        "target_focus_changed": false,
+        "foreground_focus_changed": false,
+        "selection_changed": false,
+        "selected_slot_title_changed": true,
+        "first_visible_changed": true,
+        "list_scroll_changed": false,
+        "virtual_scroll_changed": true,
+        "target_event_changes": {},
+        "foreground_event_changes": {}
+      },
+      "found": true,
+      "same_selected_slot": false,
+      "previous_slot_title": "QT-007",
+      "activated": true,
+      "activate_ms": 308,
+      "clicked_titles": [
+        "QT-140"
+      ],
+      "pointer_before_click": [
+        "X=640",
+        "Y=400",
+        "SCREEN=0"
+      ],
+      "pointer_after_click": [
+        "X=640",
+        "Y=400",
+        "SCREEN=0"
+      ],
+      "click_changes": {
+        "active_window_changed": false,
+        "focus_window_changed": false,
+        "pointer_changed": false,
+        "target_focus_changed": false,
+        "foreground_focus_changed": false,
+        "selection_changed": true,
+        "selected_slot_title_changed": true,
+        "first_visible_changed": false,
+        "list_scroll_changed": false,
+        "virtual_scroll_changed": false,
+        "target_event_changes": {
+          "mouse_move": 2,
+          "button_press": 1,
+          "selection_changed": 1,
+          "button_release": 1,
+          "item_clicked": 1
+        },
+        "foreground_event_changes": {}
+      }
+    },
+    {
+      "target": "QT-001",
+      "locate_ms": 284,
+      "provider_calls": [
+        {
+          "method": "page",
+          "ms": 80,
+          "status": "ready",
+          "rows": [
+            "QT-134",
+            "QT-135",
+            "QT-136",
+            "QT-137",
+            "QT-138",
+            "QT-139",
+            "QT-140",
+            "QT-141",
+            "QT-142",
+            "QT-143",
+            "QT-144",
+            "QT-145"
+          ]
+        },
+        {
+          "method": "seek",
+          "start_index": 133,
+          "target_index": 0,
+          "catalog_count": 150,
+          "restore_start": null,
+          "acknowledged": true,
+          "ms": 39
+        },
+        {
+          "method": "page",
+          "ms": 77,
+          "status": "ready",
+          "rows": [
+            "QT-001",
+            "QT-002",
+            "QT-003",
+            "QT-004",
+            "QT-005",
+            "QT-006",
+            "QT-007",
+            "QT-008",
+            "QT-009",
+            "QT-010",
+            "QT-011",
+            "QT-012"
+          ]
+        },
+        {
+          "method": "page",
+          "ms": 78,
+          "status": "ready",
+          "rows": [
+            "QT-001",
+            "QT-002",
+            "QT-003",
+            "QT-004",
+            "QT-005",
+            "QT-006",
+            "QT-007",
+            "QT-008",
+            "QT-009",
+            "QT-010",
+            "QT-011",
+            "QT-012"
+          ]
+        }
+      ],
+      "original_value": 133,
+      "located_value": 0,
+      "background_changes": {
+        "active_window_changed": false,
+        "focus_window_changed": false,
+        "pointer_changed": false,
+        "target_focus_changed": false,
+        "foreground_focus_changed": false,
+        "selection_changed": false,
+        "selected_slot_title_changed": true,
+        "first_visible_changed": true,
+        "list_scroll_changed": false,
+        "virtual_scroll_changed": true,
+        "target_event_changes": {},
+        "foreground_event_changes": {}
+      },
+      "found": true,
+      "same_selected_slot": false,
+      "previous_slot_title": "QT-134",
+      "activated": true,
+      "activate_ms": 50,
+      "clicked_titles": [
+        "QT-001"
+      ],
+      "pointer_before_click": [
+        "X=640",
+        "Y=400",
+        "SCREEN=0"
+      ],
+      "pointer_after_click": [
+        "X=640",
+        "Y=400",
+        "SCREEN=0"
+      ],
+      "click_changes": {
+        "active_window_changed": false,
+        "focus_window_changed": false,
+        "pointer_changed": false,
+        "target_focus_changed": false,
+        "foreground_focus_changed": false,
+        "selection_changed": true,
+        "selected_slot_title_changed": true,
+        "first_visible_changed": false,
+        "list_scroll_changed": false,
+        "virtual_scroll_changed": false,
+        "target_event_changes": {
+          "mouse_move": 2,
+          "button_press": 1,
+          "selection_changed": 1,
+          "button_release": 1,
+          "item_clicked": 1
+        },
+        "foreground_event_changes": {}
+      }
+    },
+    {
+      "target": "QT-128",
+      "locate_ms": 312,
+      "provider_calls": [
+        {
+          "method": "page",
+          "ms": 78,
+          "status": "ready",
+          "rows": [
+            "QT-139",
+            "QT-140",
+            "QT-141",
+            "QT-142",
+            "QT-143",
+            "QT-144",
+            "QT-145",
+            "QT-146",
+            "QT-147",
+            "QT-148",
+            "QT-149",
+            "QT-150"
+          ]
+        },
+        {
+          "method": "seek",
+          "start_index": 138,
+          "target_index": 127,
+          "catalog_count": 150,
+          "restore_start": null,
+          "acknowledged": true,
+          "ms": 39
+        },
+        {
+          "method": "page",
+          "ms": 79,
+          "status": "ready",
+          "rows": [
+            "QT-122",
+            "QT-123",
+            "QT-124",
+            "QT-125",
+            "QT-126",
+            "QT-127",
+            "QT-128",
+            "QT-129",
+            "QT-130",
+            "QT-131",
+            "QT-132",
+            "QT-133"
+          ]
+        },
+        {
+          "method": "page",
+          "ms": 106,
+          "status": "ready",
+          "rows": [
+            "QT-122",
+            "QT-123",
+            "QT-124",
+            "QT-125",
+            "QT-126",
+            "QT-127",
+            "QT-128",
+            "QT-129",
+            "QT-130",
+            "QT-131",
+            "QT-132",
+            "QT-133"
+          ]
+        }
+      ],
+      "original_value": 138,
+      "located_value": 121,
+      "background_changes": {
+        "active_window_changed": false,
+        "focus_window_changed": false,
+        "pointer_changed": false,
+        "target_focus_changed": false,
+        "foreground_focus_changed": false,
+        "selection_changed": false,
+        "selected_slot_title_changed": true,
+        "first_visible_changed": true,
+        "list_scroll_changed": false,
+        "virtual_scroll_changed": true,
+        "target_event_changes": {},
+        "foreground_event_changes": {}
+      },
+      "found": true,
+      "same_selected_slot": true,
+      "previous_slot_title": "QT-145",
+      "activated": true,
+      "activate_ms": 44,
+      "clicked_titles": [
+        "QT-128"
+      ],
+      "pointer_before_click": [
+        "X=640",
+        "Y=400",
+        "SCREEN=0"
+      ],
+      "pointer_after_click": [
+        "X=640",
+        "Y=400",
+        "SCREEN=0"
+      ],
+      "click_changes": {
+        "active_window_changed": false,
+        "focus_window_changed": false,
+        "pointer_changed": false,
+        "target_focus_changed": false,
+        "foreground_focus_changed": false,
+        "selection_changed": false,
+        "selected_slot_title_changed": false,
+        "first_visible_changed": false,
+        "list_scroll_changed": false,
+        "virtual_scroll_changed": false,
+        "target_event_changes": {
+          "mouse_move": 2,
+          "button_press": 1,
+          "button_release": 1,
+          "item_clicked": 1
+        },
+        "foreground_event_changes": {}
+      }
+    }
+  ]
+}

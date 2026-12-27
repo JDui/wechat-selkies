@@ -1,0 +1,465 @@
+{
+  "qt": "5.15.13",
+  "original_title": "QT-139",
+  "target_title": "QT-128",
+  "same_native_slot": true,
+  "selected_before_locate": true,
+  "selected_after_locate": true,
+  "origin_scroll_value": 138,
+  "located_scroll_value": 127,
+  "activate_returned": true,
+  "activate_ms": 79,
+  "clicked_titles": [
+    "QT-128"
+  ],
+  "pointer_before_click": [
+    "X=640",
+    "Y=400",
+    "SCREEN=0",
+    "WINDOW=2097465"
+  ],
+  "pointer_after_click": [
+    "X=640",
+    "Y=400",
+    "SCREEN=0",
+    "WINDOW=2097465"
+  ],
+  "pointer_trace": [
+    {
+      "line": "from Xlib import X, display",
+      "event": "line"
+    },
+    {
+      "line": "from Xlib.ext import xtest",
+      "event": "line"
+    },
+    {
+      "line": "conn = display.Display()",
+      "event": "line"
+    },
+    {
+      "line": "root = conn.screen().root",
+      "event": "line"
+    },
+    {
+      "line": "x, y = point",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)",
+      "event": "line"
+    },
+    {
+      "line": "blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |",
+      "event": "line"
+    },
+    {
+      "line": "def value(win, atom):",
+      "event": "line"
+    },
+    {
+      "line": "def hit():",
+      "event": "line"
+    },
+    {
+      "line": "try:",
+      "event": "line"
+    },
+    {
+      "line": "initial = root.query_pointer()",
+      "event": "line"
+    },
+    {
+      "line": "if initial.mask & blocked or not hit():",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "xtest.fake_input(conn, X.MotionNotify, root=root, x=x, y=y)",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "conn.sync()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "released = False",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "try:",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "if not recheck() or not hit():",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "now = root.query_pointer()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ]
+    },
+    {
+      "line": "if now.mask & blocked or (now.root_x, now.root_y) != point:",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "xtest.fake_input(conn, X.ButtonPress, 1)",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "xtest.fake_input(conn, X.ButtonRelease, 1)",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "released = True",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "conn.sync()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "return True",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "now = root.query_pointer()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "deadline = time.monotonic() + 0.08",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        256
+      ]
+    },
+    {
+      "line": "while (released and (now.root_x, now.root_y) == point",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        256
+      ]
+    },
+    {
+      "line": "and (now.mask & blocked) == X.Button1Mask and time.monotonic() < deadline):",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        256
+      ]
+    },
+    {
+      "line": "time.sleep(0.005)",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        256
+      ]
+    },
+    {
+      "line": "now = root.query_pointer()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        256
+      ]
+    },
+    {
+      "line": "while (released and (now.root_x, now.root_y) == point",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "and (now.mask & blocked) == X.Button1Mask and time.monotonic() < deadline):",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "if (now.root_x, now.root_y) == point and not now.mask & blocked:",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "xtest.fake_input(conn, X.MotionNotify, root=root, x=initial.root_x, y=initial.root_y)",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "conn.sync()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    },
+    {
+      "line": "conn.close()",
+      "event": "line",
+      "initial": [
+        640,
+        400,
+        0
+      ],
+      "now": [
+        211,
+        153,
+        0
+      ]
+    }
+  ],
+  "background_locate_changes": {
+    "active_window_changed": false,
+    "focus_window_changed": false,
+    "pointer_changed": false,
+    "target_focus_changed": false,
+    "foreground_focus_changed": false,
+    "selection_changed": false,
+    "selected_slot_title_changed": true,
+    "first_visible_changed": true,
+    "list_scroll_changed": false,
+    "virtual_scroll_changed": true,
+    "target_event_changes": {},
+    "foreground_event_changes": {}
+  },
+  "explicit_click_changes": {
+    "active_window_changed": false,
+    "focus_window_changed": false,
+    "pointer_changed": false,
+    "target_focus_changed": false,
+    "foreground_focus_changed": false,
+    "selection_changed": false,
+    "selected_slot_title_changed": false,
+    "first_visible_changed": false,
+    "list_scroll_changed": false,
+    "virtual_scroll_changed": false,
+    "target_event_changes": {
+      "mouse_move": 2,
+      "button_press": 1,
+      "button_release": 1,
+      "item_clicked": 1
+    },
+    "foreground_event_changes": {}
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "checks": [
+    "顶部 12→150 后仍在 0px，最前方显示时间最新的补读行。",
+    "搜索有焦点且用户已经滚动时，分散插入 138 行后首个可见会话保持同一像素位置，搜索和焦点保留。",
+    "折叠态锚点与行焦点保持，展开恢复搜索，补读过程中没有弹出活动提示。",
+    "补读行按服务端 ID 发送 open，模拟定位失败后显示原生入口指引，QQ 原生列表可打开并返回。"
+  ],
+  "commands": [
+    {
+      "action": "enter"
+    },
+    {
+      "action": "sidebar",
+      "expanded": false
+    },
+    {
+      "action": "sidebar",
+      "expanded": true
+    },
+    {
+      "action": "open",
+      "id": "extra-25"
+    },
+    {
+      "action": "open",
+      "id": "extra-26"
+    },
+    {
+      "action": "native",
+      "app": "qq"
+    },
+    {
+      "action": "resume"
+    }
+  ],
+  "measurements": [
+    {
+      "scenario": "top",
+      "before": {
+        "top": 0,
+        "anchor": "base-3",
+        "offset": 0,
+        "focus": ""
+      },
+      "after": {
+        "top": 0,
+        "anchor": "extra-1",
+        "offset": 0,
+        "focus": ""
+      }
+    },
+    {
+      "scenario": "mid-search",
+      "before": {
+        "top": 77,
+        "anchor": "base-15",
+        "offset": -19,
+        "focus": "aggregate-search allow-native-input"
+      },
+      "after": {
+        "top": 831,
+        "anchor": "base-15",
+        "offset": -19,
+        "focus": "aggregate-search allow-native-input"
+      }
+    },
+    {
+      "scenario": "folded",
+      "before": {
+        "top": 740,
+        "anchor": "extra-13",
+        "offset": -41,
+        "focus": ""
+      },
+      "after": {
+        "top": 798,
+        "anchor": "extra-13",
+        "offset": -41,
+        "focus": "extra-13"
+      }
+    }
+  ]
+}

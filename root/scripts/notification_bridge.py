@@ -10,9 +10,14 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+from aggregate_session import AggregateSession
 from x11_window_reader import WindowReader
 
 WINDOW_READER = WindowReader()
+AGGREGATE = AggregateSession(
+    marker=pathlib.Path("/tmp/selkies-aggregate-active"),
+    preference_path=pathlib.Path("/config/state/aggregate-mode.json"),
+)
 
 from lan_discovery_common import (
     DEFAULT_BROADCAST_NAME,
@@ -111,13 +116,13 @@ QQ_FOCUS_COMMAND = os.getenv("QQ_FOCUS_COMMAND", "/scripts/qq/qq-focus.sh")
 QQ_HINTS = ("qq", "tencent qq", "\u817e\u8bafqq")
 WECHAT_HINTS = ("wechat", "weixin", "\u5fae\u4fe1")
 APP_DEFAULT_TITLES = {
-    "wechat": {"\u5fae\u4fe1\uff08\u6d4b\u8bd5\u7248\uff09", "wechat beta", "wechat"},
+    "wechat": {"\u5fae\u4fe1\uff08\u6d4b\u8bd5\u7248\uff09", "微信", "wechat beta", "wechat", "weixin"},
     "qq": {"qq", "\u817e\u8bafqq"},
 }
 APP_SEARCH_PATTERNS = {
     "wechat": {
-        "classes": ["wechat"],
-        "names": ["\u5fae\u4fe1\uff08\u6d4b\u8bd5\u7248\uff09|WeChat Beta|WeChat"],
+        "classes": ["wechat", "weixin"],
+        "names": ["\u5fae\u4fe1\uff08\u6d4b\u8bd5\u7248\uff09|WeChat Beta|WeChat|Weixin"],
     },
     "qq": {
         "classes": ["qq"],
@@ -273,12 +278,13 @@ def trim_raw_log_unlocked(incoming_bytes):
 
 
 def detect_app(app_name, summary, body, icon_name):
-    haystacks = [lower_text(app_name), lower_text(summary), lower_text(body), lower_text(icon_name)]
-    joined = " ".join(haystacks)
-    if any(token in joined for token in QQ_HINTS):
-        return "qq"
-    if any(token in joined for token in WECHAT_HINTS):
-        return "wechat"
+    # Prefer the sender and its icon over any platform mentioned in the text.
+    for field in (app_name, icon_name, summary, body):
+        value = lower_text(field)
+        if any(token in value for token in QQ_HINTS):
+            return "qq"
+        if any(token in value for token in WECHAT_HINTS):
+            return "wechat"
     return "other"
 
 
@@ -582,6 +588,7 @@ def set_frontend_interaction_at(raw_ts):
     with FRONTEND_ACTIVITY_LOCK:
         global LAST_FRONTEND_INTERACTION_AT
         LAST_FRONTEND_INTERACTION_AT = value
+    AGGREGATE.interaction(value)
     try:
         FRONTEND_ACTIVITY_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -650,7 +657,14 @@ def monitor_idle_defocus():
             if not idle_segment_active:
                 defocus_done = False
             if idle_segment_active and not defocus_done:
-                ok, error = focus_wechat_main_window()
+                result = AGGREGATE.desktop_focus(focus_wechat_main_window)
+                if result is None:
+                    # Entering aggregate mode makes the selected client explicit.
+                    # Consume this idle interval rather than stealing focus on exit.
+                    defocus_done = True
+                    time.sleep(IDLE_DEFOCUS_POLL_SECONDS)
+                    continue
+                ok, error = result
                 if ok:
                     print(
                         f"[notification-bridge] focused wechat main window after idle threshold in passthrough mode ({idle_focus_seconds}s)",
@@ -1020,6 +1034,7 @@ def current_state_payload():
     state = read_mode_state()
     response = {
         "ok": True,
+        "aggregate": AGGREGATE.status(),
         "mode": state["mode"],
         "idle_focus_seconds": int(state.get("idle_focus_seconds", IDLE_DEFOCUS_SECONDS) or 0),
         "auto_split_enabled": bool(state.get("auto_split_enabled", AUTO_SPLIT_DEFAULT_ENABLED)),
@@ -1101,7 +1116,11 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True})
             return
         if parsed.path == "/active-app":
-            self._send_json(200, get_active_app_payload())
+            app = AGGREGATE.active_app()
+            if app is None:
+                self._send_json(200, get_active_app_payload())
+            else:
+                self._send_json(200, {"ok": True, "focused": app != "other", "app": app})
             return
         if parsed.path == "/pull":
             query = parse_qs(parsed.query or "")
@@ -1112,7 +1131,17 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             if since_id < 0:
                 since_id = 0
             events, latest_id, reset_required = QUEUE.pull(since_id)
-            self._send_json(200, {"ok": True, "events": events, "latest_id": latest_id, "reset_required": reset_required})
+            aggregate = AGGREGATE.status(refresh=True, interacted_at=get_frontend_interaction_at(),
+                                         covered=(query.get("aggregate_covered") or [""])[0])
+            # A chat list can contain hundreds of entries. Return it once
+            # per revision, including to newly connected viewers.
+            known = (query.get("aggregate_revision") or [""])[0]
+            self._send_json(200, {
+                "ok": True, "events": events, "latest_id": latest_id,
+                "reset_required": reset_required,
+                "aggregate": None if known == str(aggregate["revision"]) else AGGREGATE.for_viewer(
+                    aggregate, self.headers.get("X-Selkies-Avatar-Revision")),
+            })
             return
         if parsed.path == "/state":
             self._send_json(200, current_state_payload())
@@ -1136,6 +1165,20 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             data = parse_qs(body.decode("utf-8", errors="replace"))
             payload = {key: values[0] for key, values in data.items() if values}
 
+        if parsed.path == "/aggregate":
+            # This endpoint can start local clients. Require a JSON request so
+            # a cross-origin HTML form cannot operate an authenticated desktop.
+            if (content_type.split(";", 1)[0].strip() != "application/json"
+                    or self.headers.get("X-Requested-With") != "XMLHttpRequest"
+                    or not isinstance(payload, dict)):
+                self._send_json(400, {"ok": False, "error": "invalid_request", "aggregate": AGGREGATE.status()})
+                return
+            result = AGGREGATE.command(payload)
+            result["aggregate"] = AGGREGATE.for_viewer(
+                result["aggregate"], self.headers.get("X-Selkies-Avatar-Revision"))
+            self._send_json(400 if result["error"] == "invalid_request" else 200, result)
+            return
+
         if parsed.path == "/focus":
             app = lower_text(payload.get("app"))
             if app == "wechat":
@@ -1147,8 +1190,13 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                 return
 
             try:
-                focused, error = run_focus_command(command)
-                self._send_json(200, {"ok": focused, "app": app, "focused": focused, "error": error})
+                desktop = AGGREGATE.desktop_focus(lambda: run_focus_command(command))
+                if desktop is None:
+                    result = AGGREGATE.command({"action": "focus", "app": app})
+                    self._send_json(200, {**result, "app": app, "focused": result["ok"]})
+                else:
+                    focused, error = desktop
+                    self._send_json(200, {"ok": focused, "app": app, "focused": focused, "error": error})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "app": app, "focused": False, "error": str(exc)})
             return
