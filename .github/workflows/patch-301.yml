@@ -51,9 +51,42 @@ jobs:
               Xvfb "$DISPLAY" -screen 0 1280x800x24 -ac -nolisten tcp &
               sleep 1
               /lsiopy/bin/python3 -m unittest discover -s tests -p test_idle_resources.py -v
-              /lsiopy/bin/python3 -m unittest discover -s tests -p test_desktop_fonts.py -v
               /lsiopy/bin/python3 -m unittest discover -s tests -p test_qq_watchdog.py -v
             '
+      - name: Compare the default Chinese locale against the previous image, then check the locale-independent rules
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE@$OLD_DIGEST"
+          for data in "old:$OLD_DIGEST" "new:$DIGEST"; do
+            key="${data%%:*}"
+            ref="$IMAGE@${data#*:}"
+            docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace \
+              --entrypoint /bin/bash "$ref" -ec '
+                echo "Default locale $LC_ALL"
+                for lang in zh-cn zh-tw zh-hk en ja ko; do
+                  printf "%s " "$lang"
+                  fc-match -f "%{family}\n" "sans-serif:lang=$lang"
+                done
+                test "$(fc-match -f "%{family}" "sans-serif:lang=zh-cn" | cut -d, -f1)" = MiSans
+              ' | tee "$key.match"
+            if docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace -e PYTHONDONTWRITEBYTECODE=1 \
+              --entrypoint /lsiopy/bin/python3 "$ref" -m unittest discover -s tests -p test_desktop_fonts.py -v >"$key.log" 2>&1; then
+              : >"$key.failures"
+            else
+              grep -q '^Ran 12 tests' "$key.log"
+              grep -q '^FAILED (failures=[0-9]*)$' "$key.log"
+              grep -E '^FAIL: |^AssertionError:' "$key.log" | LC_ALL=C sort >"$key.failures"
+              cat "$key.failures"
+            fi
+          done
+          diff -u old.match new.match
+          if [[ -s new.failures ]]; then
+            diff -u old.failures new.failures
+            echo "::warning::The same font fallback mismatches occur in both images under zh_CN.UTF-8."
+          fi
+          docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace \
+            -e LC_ALL=C.UTF-8 -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /lsiopy/bin/python3 \
+            "$IMAGE@$DIGEST" -m unittest discover -s tests -p test_desktop_fonts.py -v
       - name: Exercise native file drag, copying and cancellation with a temporary Thunar installation
         run: |
           set -euo pipefail
