@@ -5,6 +5,8 @@
 
   const apps = { wechat: "微信", qq: "QQ" };
   const paths = {
+    back: "m14.5 5-7 7 7 7",
+    forward: "m9.5 5 7 7-7 7",
     search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2.2 5.3L21 21",
     pin: "M6 3h12l-2 3v5l3 3v1H5v-1l3-3V6ZM12 15v7",
     refresh: "M20 7v5h-5M4 17v-5h5M4.6 8a8.25 8.25 0 0 1 14-1.5L20 9m-16 6 1.4 2.5A8.25 8.25 0 0 0 19.4 16",
@@ -18,6 +20,8 @@
     expand: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM9 3v18m4-12 3 3-3 3"
   };
   const errors = {
+    group_unavailable: "暂时读不到组内列表，可点组名右侧的图标查看原生列表",
+    group_back_failed: "未能确认返回，请点组名右侧的图标打开原生列表",
     conversation_gone: "会话已变化，请刷新后重新选择",
     ambiguous: "无法区分同名会话，请点微信或 QQ 在原生列表中确认",
     open_failed: "未确认切换，正在重新同步会话",
@@ -54,6 +58,9 @@
   let dragging = false, deferredSnapshot = null;
   let revealTimer, coveredAt = 0, edgeMotion;
   let returnPosition = null;
+  let groupBar, sources, groupOrigin, groupRestore, outgoing, groupMotion;
+  let childTokens = new Map();
+  const entriesInView = () => state.group?.rows || state.conversations || [];
   const rows = new Map();
   let filtered = [], firstMounted = 0, pitch = 58, filterKey = "";
   let selectedId = "", byToken = new Map(), visibleHeight = 0, visibleWidth = 0;
@@ -96,6 +103,7 @@
   }
 
   function endMotion() {
+    finishGroupMotion();
     for (const motion of moving.values()) motion.cancel();
     moving.clear();
     clearTimeout(revealTimer);
@@ -227,7 +235,8 @@
       '<span class="aggregate-pin" hidden>' + svg("pin") + '</span></span>' +
       '<span class="aggregate-caption">' +
       '<span class="aggregate-line"><span class="aggregate-chat-title" dir="auto"></span>' +
-      '<span class="aggregate-time"></span></span>' +
+      '<span class="aggregate-time"></span><span class="aggregate-chevron" aria-hidden="true" hidden>' +
+      svg("forward") + '</span></span>' +
       '<span class="aggregate-line"><span class="aggregate-preview" dir="auto"></span>' +
       '<span class="aggregate-muted" hidden>免打扰</span></span></span>' +
       '<span class="aggregate-unread" hidden></span>';
@@ -300,8 +309,9 @@
     if (!last || item.time !== last.time) node.querySelector(".aggregate-time").textContent = item.time || "";
     if (last && item.title === last.title && item.app === last.app && item.avatar === last.avatar &&
         item.unread === last.unread && item.muted === last.muted && item.pinned === last.pinned &&
-        item.supplemental === last.supplemental) return;
-    label(node, [platform, item.title, item.pinned ? "置顶" : "", count ? count + " 条未读" : "", muted ? "免打扰" : "",
+        item.supplemental === last.supplemental && last.collection === item.collection) return;
+    node.querySelector(".aggregate-chevron").hidden = !item.collection;
+    label(node, [platform, item.title, item.collection ? "收纳组" : "", item.pinned ? "置顶" : "", count ? count + " 条未读" : "", muted ? "免打扰" : "",
       item.supplemental ? "自动补读的会话，打开时需在原生列表中定位" : ""]
       .filter(Boolean).join(" · "));
     node.dataset.app = item.app;
@@ -408,7 +418,10 @@
     const sources = Object.keys(apps).map(sourceStatus);
     empty.hidden = matches !== 0;
     const inClient = state.coverage ? "点击上方微信或 QQ，打开原生会话列表。" : "请打开客户端的会话页。";
-    const message = matches ? "" : query ? "已同步的会话中没有匹配项。" + inClient :
+    const message = matches ? "" : state.group ?
+      (filterKey ? "组内没有匹配的会话。" : state.group.loading ? "正在读取组内会话…" : state.group.partial ?
+        "暂未读到组内会话，可刷新或打开原生列表。" : "组内暂无会话。") :
+      filterKey ? "已同步的会话中没有匹配项。" + inClient :
       sources.some(s => s === "loading" || s === "starting") ? "正在同步会话…" :
       sources.every(s => s === "absent") ? "启动微信或 QQ 后即可同步会话。" :
       "暂未同步到会话。" + inClient;
@@ -520,7 +533,7 @@
       }
       const { node, item: last } = row;
       if (item !== last) {
-        if (!last || ["app", "title", "preview", "time", "unread", "muted", "avatar", "supplemental", "pinned"]
+        if (!last || ["app", "title", "preview", "time", "unread", "muted", "avatar", "supplemental", "pinned", "collection"]
           .some(key => last[key] !== item[key])) updateRow(node, item, last);
         row.item = item;
       }
@@ -545,7 +558,7 @@
     const query = rail.dataset.folded === "1" ? "" : search.value.trim().toLowerCase();
     if (!reason && listRevision === state.revision && query === filterKey) return;
     const nextSelected = state.active_conversation;
-    if (!reason && state.enabled && !query && !filterKey && filtered === state.conversations) {
+    if (!reason && state.enabled && !query && !filterKey && filtered === entriesInView()) {
       listRevision = state.revision;
       if (selectedId !== nextSelected) {
         rows.get(selectedId)?.node.setAttribute("aria-pressed", "false");
@@ -557,17 +570,27 @@
     }
     selectedId = nextSelected;
     const previous = filtered, oldPitch = pitch;
-    let top = returnPosition?.top ?? scroll.scrollTop;
+    let top = groupRestore?.top ?? returnPosition?.top ?? scroll.scrollTop;
     const index = Math.floor(top / oldPitch);
     const filtering = query !== filterKey;
     filterKey = query;
     listRevision = state.revision;
-    const entries = state.enabled ? state.conversations || [] : [];
+    const entries = state.enabled ? entriesInView() : [];
     filtered = query ? entries.filter(matchesQuery) : entries;
     const reordered = previous !== filtered && (previous.length !== filtered.length ||
       filtered.some((item, i) => item.id !== previous[i].id));
     if (reason || !visibleHeight) pitch = rowPitch();
-    if (!state.enabled || filtering && reason === "search") {
+    if (groupRestore) {
+      pitch = rowPitch();
+      for (const anchor of groupRestore.anchors) {
+        const at = filtered.findIndex(item => item.id === anchor.id);
+        if (at >= 0) {
+          top = at * pitch + anchor.offset;
+          break;
+        }
+      }
+      top = Math.max(0, Math.min(top, filtered.length * pitch - scroll.clientHeight));
+    } else if (!state.enabled || filtering && reason === "search") {
       if (!state.enabled) search.value = "";
       top = 0;
     } else if (top && !filtering && (reordered || oldPitch !== pitch)) {
@@ -582,7 +605,7 @@
       }
     }
     showEmpty(filtered.length);
-    renderWindow(top, reordered && !filtering, true);
+    renderWindow(top, reordered && !filtering && !groupRestore, true);
     if (returnPosition) returnPosition.top = top;
   }
 
@@ -669,7 +692,7 @@
   }
 
   function nextUnread() {
-    const entries = state.conversations || [];
+    const entries = entriesInView();
     const active = entries.findIndex(item => item.id === state.active_conversation);
     // If the only unread is the selected row (e.g. an unfocused tab),
     // allow explicit activation to acknowledge it instead of looping.
@@ -677,6 +700,105 @@
       const item = entries[(active + step) % entries.length];
       if (item.unread > 0 && !item.muted) return item;
     }
+  }
+
+  function finishGroupMotion() {
+    groupMotion?.cancel();
+    outgoing?.remove();
+    outgoing = groupMotion = null;
+    if (scroll) moving.get(scroll)?.cancel();
+  }
+
+  function groupPosition() {
+    const top = scroll.scrollTop, index = Math.floor(top / pitch);
+    return { query: search.value, top, bodyTop: body.scrollTop, stackTop: stack.scrollTop,
+      anchors: top ? filtered.slice(index, index + 3).map((item, i) =>
+        ({ id: item.id, offset: top - (index + i) * pitch })) : [] };
+  }
+
+  function changeLevel(next) {
+    finishGroupMotion();
+    closeMenu();
+    const entering = !!next.group;
+    if (entering && !state.group) groupOrigin = groupPosition();
+    const place = !entering && next.enabled && groupOrigin;
+    groupRestore = place || { top: 0, anchors: [] };
+    groupRestore.focus = rail.contains(document.activeElement) && document.activeElement.matches(":focus-visible");
+    groupRestore.parent = state.group?.parent;
+    search.value = place?.query || "";
+    search.placeholder = entering ? "搜索组内会话" : "搜索";
+    search.setAttribute("aria-label", entering ? "搜索组内会话" : "搜索会话");
+    if (!entering) groupOrigin = null;
+    if (returnPosition) returnPosition = null;
+    if (!next.enabled || !state.enabled || next.native || state.native || !visible ||
+        !scroll.clientHeight || !scroll.animate || document.hidden || reduceMotion?.matches) return;
+    // Only the bounded virtual window is copied. Never duplicate actionable
+    // row IDs, focus targets, drag geometry or the live dock.
+    const ghost = scroll.cloneNode(true);
+    ghost.inert = true;
+    ghost.className = "aggregate-outgoing";
+    ghost.setAttribute("aria-hidden", "true");
+    for (const button of ghost.querySelectorAll("button")) {
+      delete button.dataset.conversation;
+      delete button.dataset.aggregateAction;
+      delete button.dataset.opening;
+    }
+    scroll.parentNode.appendChild(ghost);
+    ghost.scrollTop = scroll.scrollTop;
+    outgoing = ghost;
+  }
+
+  function finishLevel() {
+    const group = state.group;
+    stack.scrollTop = groupRestore.stackTop || 0;
+    body.scrollTop = groupRestore.bodyTop || 0;
+    if (groupRestore.focus) {
+      const target = group ? groupBar.querySelector("button") : rows.get(groupRestore.parent)?.node;
+      (target || scroll).focus({ preventScroll: true });
+    }
+    groupRestore = null;
+    if (!outgoing) return;
+    const ghost = outgoing, sign = group ? 1 : -1;
+    const curve = "cubic-bezier(.18,.78,.21,1)";
+    groupMotion = ghost.animate([
+      { transform: "translate3d(0,0,0)", opacity: 1 },
+      { transform: "translate3d(" + (-sign * 32) + "%,0,0)", opacity: 0 }
+    ], { duration: 220, easing: curve, fill: "forwards" });
+    groupMotion.onfinish = groupMotion.oncancel = () => {
+      ghost.remove();
+      if (outgoing === ghost) outgoing = groupMotion = null;
+    };
+    glide(scroll, [
+      { transform: "translate3d(" + (sign * 42) + "%,0,0)", opacity: 0 },
+      { opacity: .88, offset: .56 },
+      { transform: "translate3d(0,0,0)", opacity: 1 }
+    ], 285, curve);
+    glide(group ? groupBar : sources, [
+      { transform: "translate3d(" + sign * 16 + "px,0,0)", opacity: .35 },
+      { transform: "translate3d(0,0,0)", opacity: 1 }
+    ], 220, curve);
+    window.dispatchEvent(new Event("selkies-aggregate-geometry"));
+  }
+
+  function renderGroup() {
+    const group = state.group;
+    if (!group && groupBar.hidden) return;
+    sources.hidden = !!group;
+    groupBar.hidden = !group;
+    list.setAttribute("aria-label", group ? group.title + "内的会话" : "会话列表");
+    if (!group) return;
+    groupBar.dataset.app = group.app;
+    const title = groupBar.querySelector("strong"), status = groupBar.querySelector("small");
+    const count = group.loading ? "" : String(group.rows.length) + (group.partial ? " · 部分" : "");
+    if (title.textContent !== group.title) title.textContent = group.title;
+    if (status.textContent !== count) status.textContent = count;
+    const back = groupBar.querySelector("button");
+    label(back, "返回会话列表");
+    const platform = groupBar.querySelector('[data-aggregate-action="group_native"]');
+    label(platform, "打开" + apps[group.app] + "原生列表");
+    const icon = platform.querySelector("img");
+    const src = group.app + "-icon.png";
+    if (icon.getAttribute("src") !== src) icon.src = src;
   }
 
   function render() {
@@ -721,8 +843,10 @@
     const restoreFocus = document.activeElement === resume;
     resume.hidden = true;
     stack.hidden = false;
+    renderGroup();
     positionRail();
-    renderChats();
+    renderChats(groupRestore ? "level" : undefined);
+    if (groupRestore) finishLevel();
     if (menuTarget && !menuTarget.isConnected) closeMenu();
     Object.keys(apps).forEach(renderSource);
     if (returnPosition && (!enabled || visible)) {
@@ -734,7 +858,8 @@
         restoreAnchor(returnPosition.anchor);
         if (restoreFocus) {
           const app = rail.dataset.overlay === "1" && rail.dataset.folded === "1" ? "expand" : returnPosition.app;
-          rail.querySelector('[data-aggregate-action="' + app + '"]').focus({ preventScroll: true });
+          const focusTarget = state.group && app !== "expand" ? "group_native" : app;
+          rail.querySelector('[data-aggregate-action="' + focusTarget + '"]').focus({ preventScroll: true });
         }
       }
       returnPosition = null;
@@ -745,7 +870,7 @@
   function renderAlerts() {
     if (!rail) return;
     const hasUnread = Boolean(unread.wechat || unread.qq || indexedUnread.size);
-    rail.querySelector('[data-aggregate-action="next"]').disabled = !hasUnread;
+    rail.querySelector('[data-aggregate-action="next"]').disabled = state.group ? !nextUnread() : !hasUnread;
     const expand = rail.querySelector('[data-aggregate-action="expand"]');
     expand.dataset.unread = hasUnread ? "1" : "0";
     expand.dataset.quiet = quietUnread.size ? "1" : "0";
@@ -824,6 +949,14 @@
       if (!known || known.app !== item.app || typeof known.avatar !== "string") return requireSnapshot();
       item.avatar = known.avatar;
     }
+    if (next.group?.reuse === true) {
+      if (!delta || !base.group || next.group.id !== base.group.id) return requireSnapshot();
+      next.group = base.group;
+    }
+    if (next.group && (!Array.isArray(next.group.rows) || !Object.hasOwn(apps, next.group.app) ||
+        !next.group.id || !next.group.title || next.group.rows.some(row => !row?.id || row.app !== next.group.app))) {
+      return requireSnapshot();
+    }
     if (delta) samples.delta++;
     else samples.full++;
     const listChanged = next.conversations !== state.conversations;
@@ -832,6 +965,10 @@
       for (const [id, row] of spareRows) if (byToken.get(id) !== row.item) spareRows.delete(id);
     }
     needPictures = false;
+    if (next.group?.id !== state.group?.id && shell) changeLevel(next);
+    if (next.group?.rows !== state.group?.rows) {
+      childTokens = new Map((next.group?.rows || []).map(item => [item.id, item]));
+    }
     const changed = state.revision < 0 || next.enabled !== state.enabled;
     const wasReady = state.revision >= 0;
     if (changed) drawer = false;
@@ -917,12 +1054,12 @@
     if (openingId) rail.setAttribute("aria-busy", "true");
     else render();
     const gesture = interaction;
-    const item = openingId && byToken.get(openingId);
+    const item = openingId && (state.group ? childTokens : byToken).get(openingId);
     const pending = item && rows.get(openingId);
     const destination = item?.app || command.app;
     const switching = item && command.id !== state.active_conversation;
     if (pending) pending.node.dataset.opening = "1";
-    const locating = item && (item.supplemental ||
+    const locating = item && !state.group && (item.supplemental ||
       state.coverage?.[item.app]?.backfill === "running");
     const modern = state.protocol === 2;
     if (openingId && modern) {
@@ -977,7 +1114,7 @@
         }
         if (arrived && switching && sweepOnArrival && !queued &&
             (openedPage || state.active_conversation === command.id)) sweepChat(destination);
-        drawer = false;
+        if (!openedPage || !state.group) drawer = false;
         if (command.action === "launch" && state.launching.includes(command.app)) {
           hooks.notice("正在启动" + apps[command.app]);
         }
@@ -986,7 +1123,7 @@
           const text = state.enabled ? "已进入聚合模式" : "已返回桌面模式";
           hooks.notice(text + (result.aggregate.persistence_error === true ? "，偏好暂未保存" : ""));
         }
-      } else if (command.action === "refresh") {
+      } else if (command.action === "refresh" || command.action === "group_refresh") {
         hooks.notice("已请求刷新会话");
       }
     } catch (error) {
@@ -1123,13 +1260,15 @@
       add("fold", "返回聚合", () => run("resume"));
     } else {
       if (item) {
-        add("chat", item.unread ? "打开并阅读" : "打开会话", () => send({ action: "open", id: item.id }));
+        add("chat", item.collection ? "进入收纳组" : item.unread ? "打开并阅读" : "打开会话", () => send({ action: "open", id: item.id }));
         add("copy", "复制会话名称", () => copyText(item.title));
         add("copy", "复制消息摘要", () => copyText(item.preview), !item.preview);
         add("enter", "打开" + apps[item.app] + "原生列表", () => select(item.app, false));
         menu.appendChild(document.createElement("hr"));
       }
-      add("next", "下一条未读", () => run("next"), !unread.wechat && !unread.qq && !nextUnread());
+      if (state.group) add("back", "返回会话列表", () => run("group_back"));
+      add("next", "下一条未读", () => run("next"), state.group ? !nextUnread() :
+        !unread.wechat && !unread.qq && !nextUnread());
       add("refresh", "刷新会话", () => run("refresh"));
       if (!item) add("settings", "妙妙小工具", () => run("settings"));
     }
@@ -1195,13 +1334,17 @@
       }
     } else if (action === "open") {
       send({ action, id: target.dataset.conversation });
+    } else if (action === "group_back") {
+      backToChats();
+    } else if (action === "group_native" && state.group) {
+      select(state.group.app, false);
     } else if (action === "settings") {
       drawer = false;
       render();
       if (hooks.settings(target) === false) hooks.notice("暂时无法打开妙妙小工具，请稍后重试", true);
     } else if (action === "refresh") {
       restorePlatformIcons();
-      send({ action });
+      send(state.group ? { action: "group_refresh", id: state.group.id } : { action });
     } else if (action === "next") {
       const row = nextUnread();
       if (row) {
@@ -1209,7 +1352,7 @@
         filterRows();
         revealRow(filtered.indexOf(row));
         send({ action: "open", id: row.id });
-      } else {
+      } else if (!state.group) {
         const pending = Object.keys(apps).filter(app => unread[app]);
         const app = pending.find(app => state.active !== app) || pending[0];
         if (app) select(app, false);
@@ -1219,8 +1362,20 @@
     }
   }
 
+  function backToChats() {
+    if (state.group && !state.native && pendingAction !== "group_back") {
+      send({ action: "group_back", id: state.group.id });
+    }
+  }
+
   function handleKeys(event) {
     event.stopPropagation();
+    if (state.group && event.altKey && event.key === "ArrowLeft" && !event.isComposing &&
+        !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      backToChats();
+      return;
+    }
     if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey ||
         event.metaKey || event.shiftKey && event.key !== "Tab") return;
     if (state.native) {
@@ -1233,7 +1388,8 @@
         search.value = "";
         filterRows();
         search.focus();
-      } else if (drawer) dismissDrawer();
+      } else if (state.group) backToChats();
+      else if (drawer) dismissDrawer();
       else event.target.blur();
       return;
     }
@@ -1312,9 +1468,12 @@
       Object.keys(apps).map(app => button(app, apps[app],
         '<img alt="" src="' + app + '-icon.png" draggable="false">' +
         '<span class="aggregate-caption"><span>' + apps[app] + '</span> <small></small></span>')).join("") +
-      '</div><div class="aggregate-list">' +
+      '</div><div class="aggregate-groupbar" hidden>' +
+      button("group_back", "返回会话列表", svg("back") + "<strong></strong><small></small>") +
+      button("group_native", "打开原生列表", '<img alt="" draggable="false">') +
+      '</div><div class="aggregate-pages"><div class="aggregate-list">' +
       '<div class="aggregate-chats" role="group" aria-label="会话列表"></div>' +
-      '<p class="aggregate-help" role="status"></p></div>' +
+      '<p class="aggregate-help" role="status"></p></div></div>' +
       '<footer><div class="aggregate-utilities"><div class="aggregate-dock-slot"></div>' +
       '<a data-aggregate-action="mail" href="https://mail.qq.com/" target="_blank" rel="noopener noreferrer" ' +
       'referrerpolicy="no-referrer" draggable="false" aria-label="打开 QQ 邮箱网页版（新窗口）" title="打开 QQ 邮箱网页版（新窗口）">' +
@@ -1324,6 +1483,8 @@
       '<div id="selkies-aggregate-health" role="img" aria-label="传输、节流和画面状态">' +
       '<span class="selkies-stream-health-dot selkies-stream-health-drop"></span><i></i>' +
       '<span class="selkies-stream-health-dot selkies-stream-health-stall"></span></div></footer></div></div>';
+    sources = rail.querySelector(".aggregate-sources");
+    groupBar = rail.querySelector(".aggregate-groupbar");
     stack = rail.querySelector(".aggregate-stack");
     body = rail.querySelector(".aggregate-body");
     resume = rail.querySelector('[data-aggregate-action="resume"]');
@@ -1352,6 +1513,22 @@
       if (event.target.dataset?.unavailable) delete event.target.dataset.unavailable;
     }, true);
     rail.addEventListener("keydown", handleKeys);
+    // Intercept the browser Back button only inside an active collection.
+    // Keep the corresponding release local even if a fast reply already arrived.
+    let sideBack = false;
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "auxclick"]) {
+      window.addEventListener(type, event => {
+        if (event.button !== 3) return;
+        if (type === "pointerdown" || type === "mousedown") {
+          sideBack = !!(state.group && visible && !state.native && !document.querySelector(".sidebar.is-open"));
+        }
+        if (!sideBack) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (type === "pointerup" || type === "mouseup") backToChats();
+        if (type === "auxclick") sideBack = false;
+      }, true);
+    }
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented ||
           event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || backdrop.hidden ||
@@ -1413,11 +1590,19 @@
         rail.getBoundingClientRect().width >= 65 ? state.active : "";
     },
     get revision() { return needPictures ? -1 : state.revision; },
-    visibleRows,
+    visibleRows(limit) {
+      // Folders can be opened but cannot receive forwarded files.
+      const targets = visibleRows(limit);
+      for (const node of targets.keys()) {
+        if (rows.get(node.dataset.conversation)?.item.collection) targets.delete(node);
+      }
+      return targets;
+    },
     setDragging(active) {
       if (active === dragging) return;
       dragging = active;
       if (active) {
+        finishGroupMotion();
         closeMenu();
         for (const [node, motion] of moving) {
           if (list?.contains(node)) motion.cancel();
@@ -1432,7 +1617,9 @@
       if (!state.enabled || !event) return false;
       if (typeof event.muted === "boolean") return event.muted;
       if (!event.title || event.title === apps[event.app]) return false;
-      const matches = (state.conversations || []).filter(row => row.app === event.app && row.title === event.title);
+      const match = row => row.app === event.app && row.title === event.title;
+      const matches = (state.conversations || []).filter(match);
+      if (state.group?.app === event.app) matches.push(...state.group.rows.filter(match));
       return matches.length === 1 && !!matches[0].muted;
     },
     hasUnread(app) { return state.enabled && indexedUnread.has(app); },

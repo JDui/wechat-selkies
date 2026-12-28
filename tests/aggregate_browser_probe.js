@@ -422,6 +422,7 @@ async function run() {
     await page.keyboard.press("Escape");
     assert(!await visible(chat(1)));
     await probe.exercise(context);
+    await require("./aggregate_browser_groups").exerciseGroups(context);
     assert.deepEqual(errors, []);
     console.log("Aggregate browser probe passed", browser.version(), { initial, narrow });
   } finally {

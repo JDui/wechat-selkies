@@ -9,6 +9,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "root/scripts"))
 from aggregate_accessibility import AccessibleChats, _ROOT
+from aggregate_groups import NativeGroup, find_surface
 
 
 def fixture():
@@ -27,7 +28,19 @@ def fixture():
     heading = Gtk.Label(label="普通会话")
     heading.get_accessible().set_role(Atk.Role.HEADING)
     box.put(heading, 270, 40)
-    nav.connect("clicked", lambda _: heading.set_text("群助手（3）"))
+    def show_members(_button):
+        heading.set_text("群助手（3）")
+        members = Gtk.ListBox()
+        members.get_accessible().set_name("群助手")
+        members.set_size_request(450, 280)
+        for title in ("测试甲", "测试乙", "测试丙"):
+            row = Gtk.ListBoxRow()
+            row.add(Gtk.Label(label=title))
+            row.get_accessible().set_name(title + "\n预览\n10:20")
+            members.add(row)
+        box.put(members, 270, 90)
+        members.show_all()
+    nav.connect("clicked", show_members)
     search = Gtk.Entry()
     search.set_size_request(240, 32)
     box.put(search, 0, 0)
@@ -51,7 +64,8 @@ def read_line(child):
 def check(app, child):
     window = str(int(read_line(child)))
     subprocess.run(["xdotool", "windowfocus", "--sync", window], timeout=3, check=True)
-    tree = AccessibleChats()._tree(5)
+    reader = AccessibleChats()
+    tree = reader._tree(5)
     while not tree.attach(child.pid):
         time.sleep(.03)
     frame, = tree.children(_ROOT)
@@ -87,6 +101,17 @@ def check(app, child):
             time.sleep(.02)
         assert not tree.selected(box, nav), "the category test must not depend on row selection"
         print("QQ category heading verified over AT-SPI without a selected row", flush=True)
+        offset = left + width - tree.rect(frame)[0]
+        names = ("群助手",)
+        surface = find_surface(tree, frame, nav, offset, names)
+        assert surface and not surface.left, "Expected a headed child list on the right"
+        group = NativeGroup(reader, app, (child.pid, int(window)), {"id": "parent", "title": names[0]},
+                            names, surface)
+        data = group.read()
+        assert data, "Lost the verified child list"
+        group.update(data, width)
+        assert [row["title"] for row in group.view["rows"]] == ["测试甲", "测试乙", "测试丙"]
+        print("GTK group verified over AT-SPI with three child conversations", flush=True)
 
 
 if __name__ == "__main__":

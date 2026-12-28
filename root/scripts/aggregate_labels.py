@@ -210,3 +210,21 @@ def parse_row(app, row, now=None):
         "precision": precision, "unread": _integer(row.get("unread", unread)),
         "muted": row["muted"] if isinstance(row.get("muted"), bool) else muted, "pinned": pinned,
     }
+
+
+# A name authorizes a read-only probe, never an activation by title. Some
+# clients use a shorter caption on the destination than on the entry.
+_COLLECTIONS = {
+    "qq": (("群助手", "群聊助手", "群消息助手"), ("消息盒子",), ("订阅号", "订阅号消息")),
+    "wechat": (("公众号", "公众号消息", "订阅号", "订阅号消息"),
+               ("折叠的群聊", "折叠群聊", "已折叠的群聊", "折叠的聊天", "收纳的群聊"),
+               ("服务号", "服务号消息")),
+}
+_COLLECTION_NAMES = {(app, name): names for app, sets in _COLLECTIONS.items() for names in sets for name in names}
+
+
+def collection_names(app, title):
+    names = _COLLECTION_NAMES.get((app, title))
+    if names or not title.endswith((")", "）")):
+        return names
+    return _COLLECTION_NAMES.get((app, re.sub(r"\s*[（(]\d{1,6}[+＋]?[)）]$", "", title)))

@@ -1573,7 +1573,12 @@ class AccessibleChats:
                 if cancelled():
                     return False
                 tree = self._tree(1.5)
-                cached = self._lists.get(app)
+                scope = getattr(guard, "scope", None)
+                if scope:
+                    s = scope.surface
+                    cached = (s.owner, s.listing, s.root, scope.paths, scope.cells, False)
+                else:
+                    cached = self._lists.get(app)
                 if not tree or not cached or tree.pid(cached[0]) != pid:
                     return False
                 tree.name, listing, frame, paths, table_cells, paged = cached
@@ -1587,12 +1592,15 @@ class AccessibleChats:
                     cell = role == "table cell" and item in table_cells
                     if not cell and role not in _ITEM_ROLES and not (app == "qq" and
                             role in _QQ_ROWS and tree.qq_row(item)):
+                        if not scope or not scope.item_role(tree, role, item):
+                            return None
+                    if scope and not scope.bound(tree):
                         return None
                     row = tree.row(app, item)
                     check = getattr(guard, "confirm", guard) if confirm else guard
                     return row if row and check(row) else None
 
-                row = validated() if item and tree.is_list(app, listing, tree.role(listing), frame) else None
+                row = validated() if item and (scope or tree.is_list(app, listing, tree.role(listing), frame)) else None
                 if not row and not cancelled() and not paged and app == "wechat" and hasattr(guard, "recover"):
                     # A WeChat web page can replace the Qt list and its paths.
                     # Rebind once, on the same bus owner, before any input.
@@ -1611,7 +1619,7 @@ class AccessibleChats:
                     row = validated()
                 if not row:
                     return False
-                def confirmed():
+                def confirmed(pane_check=None):
                     if getattr(guard, "focus_input", False) and not cancelled():
                         # Focus is best effort. Its failure must never retry an
                         # activation or cause a second click in another pane.
@@ -1619,11 +1627,16 @@ class AccessibleChats:
                         tree.call_limit_ms = 35
 
                         def verify():
+                            if pane_check:
+                                return not cancelled() and pane_check()
                             selected = tree.selected(listing, item) or (
                                 app == "wechat" and tree.wechat_confirm(listing, frame, item))
                             return selected and validated(confirm=True) and not cancelled()
                         try:
-                            tree.focus_composer(app, listing, frame, verify)
+                            if scope and not scope.surface.left:
+                                tree.focus_composer(app, scope.surface.nav, scope.surface.main, verify)
+                            else:
+                                tree.focus_composer(app, listing, frame, verify)
                         except Exception:
                             pass
                     return not cancelled()
@@ -1632,13 +1645,26 @@ class AccessibleChats:
                 # when its label changes. An explicit off-page navigation
                 # must actually activate the freshly validated destination.
                 selected = not paged and (row["selected"] or tree.selected_child(listing) == item)
+                preset = scope and selected and scope.source.rows[key]["id"] != scope.source.selected
                 # A QQ category can leave the old chat highlighted or unmount
                 # the list. Retain the boundary, never a point to click again.
                 page_title = getattr(guard, "page_title", "") if app == "qq" else ""
                 page_window = getattr(guard, "page_window", None) if page_title else None
-                previous = getattr(guard, "previous_page", "") if app == "qq" else ""
+                previous = getattr(guard, "previous_page", "")
                 leaving = ""
-                if page_title or (selected and previous):
+                names = getattr(guard, "collection", None)
+                if names:
+                    from aggregate_groups import find_surface
+                    box, outer = tree.rect(listing), tree.rect(frame)
+                    offset = box[0] + box[2] - outer[0] if box and outer else 0
+
+                    def collection(xid=0):
+                        return find_surface(tree, frame, listing, offset, names, xid)
+
+                    surface = collection()
+                    if surface and not cancelled():
+                        return OpenedPage(surface=surface)
+                if page_title or (app == "qq" and selected and previous):
                     nav = tree.rect(listing)
                     edge = nav[0] + nav[2] if nav else None
                     visible = tree.qq_page_visible(listing, frame, edge, page_title or previous)
@@ -1648,8 +1674,11 @@ class AccessibleChats:
                         leaving = previous
                     if visible is not False:
                         page_title = ""
-                if selected and not leaving:
+                if (selected and not preset and not leaving and not getattr(guard, "reopen", False)
+                        and not (names and previous in names)):
                     return confirmed()
+
+                check_chat = scope and scope.chat_visible(tree, key) is False
 
                 def live_point(current):
                     if current.get("web") and not current.get("showing"):
@@ -1689,23 +1718,35 @@ class AccessibleChats:
                 # must never result in a second click or action.
                 until = tree.deadline = time.monotonic() + .80
                 check_pane = time.monotonic() + .065
+                settle = time.monotonic() + .20 if names else 0
                 while not cancelled() and time.monotonic() < until:
                     try:
-                        if page_title or page_window or leaving:
+                        if names or page_title or page_window or leaving:
                             if time.monotonic() < check_pane:
                                 time.sleep(.025)
                                 continue
                             check_pane = time.monotonic() + .15
-                            if page_window and (xid := page_window()):
-                                return OpenedPage(xid) if not cancelled() else False
+                            xid = (page_window and page_window()) or 0
+                            surface = collection(xid) if names else None
+                            if xid or surface:
+                                return OpenedPage(xid, surface) if not cancelled() else False
+                            if time.monotonic() < settle:
+                                continue
                             if page_title and tree.qq_page_visible(listing, frame, edge, page_title):
                                 return OpenedPage() if not cancelled() else False
                             if leaving and tree.qq_page_visible(listing, frame, edge, leaving) is not False:
                                 continue
-                        if tree.selected(listing, item) and validated(confirm=True):
+                        if not preset and tree.selected(listing, item) and validated(confirm=True):
                             return confirmed()
-                        if app == "wechat" and time.monotonic() >= check_pane:
-                            check_pane = time.monotonic() + .18
+                        if check_chat and time.monotonic() >= check_pane:
+                            check_pane = time.monotonic() + .15
+                            def pane_check():
+                                return guard.pane_valid() and scope.chat_visible(tree, key)
+                            if pane_check():
+                                return confirmed(pane_check)
+                        if (app == "wechat" and (not scope or scope.surface.left)
+                                and (names or time.monotonic() >= check_pane)):
+                            check_pane = time.monotonic() + .15
                             if tree.wechat_confirm(listing, frame, item) and validated(confirm=True):
                                 return confirmed()
                     except TimeoutError:

@@ -44,6 +44,7 @@ def titlebar_height(app, native_width):
 class OpenedPage:
     """A navigation result without a chat. Zero means the main window's pane."""
     xid: int = 0
+    surface: object = None
 
 
 @dataclass

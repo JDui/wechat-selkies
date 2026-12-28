@@ -919,9 +919,9 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
 @media (pointer: coarse) {
   #selkies-aggregate-menu button { min-height: 44px; }
   #selkies-aggregate-rail { --rail-hit: 44px; }
-  #selkies-aggregate-rail :is(header button, .aggregate-utilities > *, .aggregate-search-field, .aggregate-sources button) { min-height: 44px; }
-  #selkies-aggregate-rail[data-folded="1"] .aggregate-sources { flex-direction: column; }
-  #selkies-aggregate-rail[data-folded="1"] .aggregate-sources button { width: 44px; }
+  #selkies-aggregate-rail :is(header button, .aggregate-utilities > *, .aggregate-search-field, .aggregate-sources button, .aggregate-groupbar button) { min-height: 44px; }
+  #selkies-aggregate-rail[data-folded="1"] :is(.aggregate-sources, .aggregate-groupbar) { flex-direction: column; }
+  #selkies-aggregate-rail[data-folded="1"] :is(.aggregate-sources, .aggregate-groupbar) button { width: 44px; }
   #selkies-aggregate-rail[data-overlay="1"][data-folded="1"][data-native]:not([data-native=""]) { width: 44px; }
   #selkies-aggregate-rail header button { width: 44px; }
   #selkies-aggregate-rail .aggregate-search { font-size: 16px; }
@@ -987,3 +987,77 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
   text-wrap: pretty;
 }
 #selkies-debug-tools-section .selkies-aggregate-performance[hidden] { display: none; }
+
+/* The live viewport and its short-lived outgoing copy occupy the same slot.
+   Keep the search field and transfer controls stationary across both levels. */
+#selkies-aggregate-rail .aggregate-pages {
+  position: relative;
+  flex: 1 0 64px;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+#selkies-aggregate-rail :is(.aggregate-pages > .aggregate-list, .aggregate-outgoing) {
+  position: absolute;
+  inset: 0;
+}
+#selkies-aggregate-rail .aggregate-outgoing {
+  overflow: hidden;
+  padding: 0 1px;
+  pointer-events: none;
+  user-select: none;
+  z-index: -1;
+}
+#selkies-aggregate-rail .aggregate-groupbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  margin: -3px 4px 7px;
+}
+#selkies-aggregate-rail .aggregate-groupbar button {
+  gap: 5px;
+  height: 28px;
+  border-radius: 9px;
+  font-size: 13px;
+  background-color: #edf3fe;
+  color: #173e87;
+}
+#selkies-aggregate-rail .aggregate-groupbar[data-app="wechat"] button {
+  color: #09503d;
+  background-color: #e1f6ef;
+}
+#selkies-aggregate-rail .aggregate-groupbar button:hover:not(:disabled) { background-color: #d9eaff; }
+#selkies-aggregate-rail .aggregate-groupbar [data-aggregate-action="group_back"] {
+  flex: 1;
+  padding: 0 8px 0 4px;
+  justify-content: flex-start;
+}
+#selkies-aggregate-rail .aggregate-groupbar strong {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#selkies-aggregate-rail .aggregate-groupbar small {
+  margin-left: auto;
+  font-size: 11px;
+  color: #445778;
+  white-space: nowrap;
+}
+#selkies-aggregate-rail .aggregate-groupbar img { width: 16px; height: 16px; }
+#selkies-aggregate-rail .aggregate-chevron { display: flex; align-self: center; color: var(--chat-title); }
+#selkies-aggregate-rail .aggregate-chevron svg { width: 14px; height: 14px; stroke-width: 2; }
+#selkies-aggregate-rail .aggregate-line:has(.aggregate-chevron:not([hidden])) .aggregate-time { margin-left: auto; }
+#selkies-aggregate-rail[data-folded="1"] .aggregate-groupbar {
+  gap: 2px;
+  margin: 0 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #e1e8f5;
+}
+#selkies-aggregate-rail[data-folded="1"] .aggregate-groupbar button {
+  flex: 1;
+  padding: 0;
+  justify-content: center;
+}
+#selkies-aggregate-rail[data-folded="1"] .aggregate-groupbar :is(strong,small) { display: none; }

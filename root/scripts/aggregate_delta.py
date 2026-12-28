@@ -27,6 +27,7 @@ class RevisionLog:
         self._order = ()
         self._changed = {}
         self._current = None
+        self._group_since = 0
         self._rows = {}
 
     def record(self, snapshot):
@@ -47,6 +48,8 @@ class RevisionLog:
             if self._order != order:
                 self._order = order
         self._history.append((revision, self._order, entries is (self._current or {}).get("conversations")))
+        if snapshot.get("group") is not (self._current or {}).get("group"):
+            self._group_since = revision
         self._current = snapshot
 
     def patch(self, snapshot, base, portraits):
@@ -72,4 +75,9 @@ class RevisionLog:
         patch = {"base": base, "rows": updates}
         if previous != self._order:
             patch["order"] = order_runs(previous, self._order)
-        return {**{k: v for k, v in snapshot.items() if k != "conversations"}, "delta": patch}
+        result = {k: v for k, v in snapshot.items() if k != "conversations"}
+        if snapshot.get("group") and self._group_since <= base:
+            # A parent notification must not resend a whole unchanged group.
+            result["group"] = {"id": snapshot["group"]["id"], "reuse": True}
+        result["delta"] = patch
+        return result

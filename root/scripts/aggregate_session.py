@@ -10,7 +10,7 @@ import time
 from aggregate_delta import RevisionLog
 from aggregate_index import ChatIndex, identity, signature
 from aggregate_paging import collect, fingerprint, locate
-from aggregate_labels import parse_row
+from aggregate_labels import collection_names, parse_row
 from aggregate_windows import OpenedPage, titlebar_height
 
 
@@ -87,6 +87,7 @@ class AggregateSession:
         self._native = ""
         self._native_owner = None
         self._chats = ChatIndex()
+        self._group = None
         self._provider = provider
         self._destination = None
         self._pager = provider
@@ -360,9 +361,17 @@ class AggregateSession:
             # File choosers, media viewers and calls must not be hidden
             # behind the local chat list. Keep a drawer handle available.
             limit = 0
+        group = self._group
+        if group and (group.app not in available or identity(snapshot, group.app) != group.identity):
+            self._group = group = None
+            self._destination = None
+            self._next_scan = 0
+        view = self._chats.view(active)
+        if group:
+            view["active_conversation"] = group.source.selected if active == group.app else ""
         self._publish(enabled=True, active=active, native=self._native, available=available, launching=list(self._launching),
                       expanded=self._expanded, inset=min(inset, limit) / snapshot["width"],
-                      **self._chats.view(active))
+                      group=group.view if group else None, **view)
 
     def _inset(self, snapshot):
         width = snapshot["width"]
@@ -407,7 +416,7 @@ class AggregateSession:
         return ""
 
     def _safe_to_page(self, snapshot, app, source):
-        if (self._native or not self._state["enabled"] or self._locating
+        if (self._native or not self._state["enabled"] or self._locating or self._group and self._group.app == app
                 or time.monotonic() - self._last_poll > 3.5
                 or snapshot.get("blocking") or snapshot.get("overlay")
                 or identity(snapshot, app) != source.identity
@@ -550,8 +559,18 @@ class AggregateSession:
         safety = None if full else self._next_scan
         self._paint_after = now + .49
         jobs = []
+        group = self._group
+        if (group and not self._native and (group.pending or (urgent and group.app in dirty)
+                or group.surface.left and group.app in dirty) and identity(snapshot, group.app) == group.identity):
+            # Use the same worker and wakeup as notifications. A static group
+            # never schedules its own timer or enumerates on safety polls.
+            jobs.append((group.app, group.source))
         for app, source in self._chats.sources.items():
             if not full and app not in dirty:
+                continue
+            if self._group and self._group.app == app and self._group.surface.left:
+                # The native column now contains children. Keep the parent
+                # index and its activation map intact until a verified return.
                 continue
             if (self._page_job and app == self._page_job[0]) or self._locating == app:
                 continue  # Don't publish intermediate pages as the user's list.
@@ -567,7 +586,11 @@ class AggregateSession:
             # Empty desktops and clients in a page/locate operation still
             # need a deadline. Never let an expired timestamp spin the poll.
             if full:
-                self._next_scan = now + (.55 if self._launching or self._chats.sources else 1.45)
+                if self._group:
+                    self._idle_scans = min(12, self._idle_scans + 1)
+                    self._next_scan = now + self._quiet_period()
+                else:
+                    self._next_scan = now + (.55 if self._launching or self._chats.sources else 1.45)
             self._observe(snapshot)
             return
         jobs.sort(key=lambda job: job[0] != snapshot["active"])
@@ -596,6 +619,27 @@ class AggregateSession:
             self._scan(*job)
             del job  # Never retain a previous session's index while parked.
 
+    def _scan_group(self, group, epoch):
+        data = None
+        try:
+            self._source_reads += 1
+            data = group.read()
+        except Exception:
+            pass
+        with self._lock:
+            if group is not self._group or epoch != self._open_epoch or self._native:
+                return
+            if data or group.pending:
+                live = self._windows.inspect()
+                if identity(live, group.app) == group.identity:
+                    group.pending = False
+                    if data:
+                        group.update(data, self._chats.width(group.app))
+                    else:
+                        group.partial = True
+                        group.publish()
+                    self._observe(live)
+
     def _scan(self, index, jobs, complete, safety=None):
         # Do not hold the window/session lock during IPC. Leaving the mode
         # immediately invalidates every outstanding read, including avatar data.
@@ -603,10 +647,14 @@ class AggregateSession:
         baseline = self._state["revision"]
         try:
             for app, source in jobs:
+                group = self._group
+                if group and source is group.source:
+                    self._scan_group(group, self._open_epoch)
+                    continue
                 with self._lock:
                     if index is not self._chats or index.sources.get(app) is not source:
                         return
-                    if self._locating == app:
+                    if self._locating == app or (self._group and self._group.app == app and self._group.surface.left):
                         continue
                     epoch = self._open_epoch
                     pid, xid = source.identity
@@ -773,12 +821,13 @@ class AggregateSession:
         self._last_layout_key = None
         self._native, self._native_owner = "", None
         self._chats = ChatIndex()
+        self._group = None
         self._avatars = None
         self._scan_ready = None
         self._next_scan = 0
         self._launch_focus = None
         self._publish(enabled=False, active="other", available=[], launching=[], conversations=[], sources={},
-                      active_conversation="", native="", coverage={}, inset=0)
+                      active_conversation="", native="", coverage={}, inset=0, group=None)
         self._scan_turn.notify()
         self._mark_active(False)
         return ""
@@ -880,13 +929,99 @@ class AggregateSession:
         self._observe(fresh)
         return self._open(fresh, live["id"], self._pager, intent=intent)
 
+    def _prepare_group(self, snapshot, group, intent, *, refresh=False):
+        """Reopen a destroyed group only after a verified child replaced it."""
+        app = group.app
+        prior = group.lookup(group.source.selected)
+        if not refresh and (not prior or group.surface.xid):
+            return True
+        tree = group.tree(.38)
+        if not tree:
+            return False
+        current = group.locate(tree)
+        if current == group.surface and not refresh:
+            return True
+        remounted = current != group.surface
+        if not current:
+            parent = self._chats.lookup(group.parent)
+            if (not prior or not parent or group.surface.xid or snapshot["active"] != app
+                    or not self._navigation_valid(app, group.source, snapshot, snapshot)
+                    or not group.chat_visible(tree, prior[2])):
+                return False
+            _, source, key, item = parent
+            if (source.identity != group.identity or item["title"] != group.title or item.get("supplemental")
+                    or sum(r["title"] == group.title for r in source.rows.values()) != 1):
+                return False
+            self._open_epoch += 1
+            self._destination = None
+
+            def guard(row):
+                data = parse_row(app, row)
+                return (data and row.get("key") == key and data["title"] == group.title
+                        and not intent.is_set() and self._group is group
+                        and self._navigation_valid(app, source, snapshot))
+
+            guard.collection, guard.reopen = group.names, True
+            guard.cancelled = intent.is_set
+            page = self._provider.activate(app, group.identity[0], key, guard)
+            if (not isinstance(page, OpenedPage) or not page.surface or intent.is_set()
+                    or page.surface.owner != group.surface.owner or page.surface.main != group.surface.main):
+                return False
+        data = group.read()
+        live = self._windows.inspect()
+        if not data or intent.is_set() or identity(live, app) != group.identity:
+            return False
+        group.update(data, self._chats.width(app), remounted=remounted)
+        self._observe(live)
+        return True
+
+    def _group_command(self, snapshot, payload, intent):
+        group = self._group
+        if not group or payload.get("id") != group.id:
+            return "conversation_gone"
+        self._open_epoch += 1
+        self._destination = None
+        app = group.app
+
+        def valid():
+            live = self._windows.inspect()
+            return (self._group is group and live["active"] == app and not live.get("blocking")
+                    and not live.get("overlay") and identity(live, app) == group.identity)
+
+        if payload["action"] == "group_back":
+            width = self._chats.width(app)
+            moved = group.surface.left and width > self._inset(snapshot) and valid()
+            try:
+                if moved:
+                    self._apply(snapshot, app, focus=True, left_inset=width, native_width=width)
+                restored = group.back(valid)
+            except Exception:
+                restored = False
+            if restored:
+                self._group = None
+                self._next_scan = self._idle_scans = 0
+            if moved:
+                self._last_layout_key = None
+                self._arrange(self._windows.inspect(), passive=True)
+            else:
+                self._observe(self._windows.inspect())
+            return "" if restored else "group_back_failed"
+        try:
+            if self._prepare_group(snapshot, group, intent, refresh=True):
+                return ""
+        except Exception:
+            pass
+        return "group_unavailable"
+
     def _open(self, snapshot, token, provider=None, *, intent):
-        found = self._chats.lookup(token)
+        group = self._group
+        found = group.lookup(token) if group else self._chats.lookup(token)
         if not found:
             return "conversation_gone"
         app, source, key, item = found
         pid, _ = source.identity
-        if snapshot.get("blocking") or (snapshot.get("overlay") and not snapshot.get("article")):
+        auxiliary = group and group.surface.xid
+        if snapshot.get("blocking") or (snapshot.get("overlay") and not snapshot.get("article") and not auxiliary):
             return "focus_failed"
         fixed = app in snapshot.get("fixed", ())
         if not pid or not self._provider:
@@ -899,7 +1034,7 @@ class AggregateSession:
                 return "not_ready"
         if self._locating == app:
             return "interrupted"
-        if not provider and (item.get("supplemental") or self._page_job and self._page_job[0] == app):
+        if not group and not provider and (item.get("supplemental") or self._page_job and self._page_job[0] == app):
             return self._locate(snapshot, token, app, source, item, intent)
         # Same-app homonyms cannot be disambiguated by text alone when
         # accessibility nodes are recycled by a virtualized list.
@@ -921,6 +1056,9 @@ class AggregateSession:
         navigation_width = max(self._inset(snapshot), source.width)
 
         def matches(now):
+            if auxiliary:
+                return (now.get("active_id") == auxiliary and identity(now, app) == source.identity
+                        and not now.get("blocking") and self._windows.qq_page_window(source.identity, group.title) == auxiliary)
             return (now["active"] == app and identity(now, app) == source.identity
                     and app not in now.get("hidden", ()) and (app in now.get("fixed", ())) == fixed
                     and not now.get("overlay") and not now.get("blocking"))
@@ -933,7 +1071,7 @@ class AggregateSession:
                     and frame[0] == edge and frame[2] == now["width"] - navigation_width + source.width
                     and frame[1] == now.get("top", 0) - trim and frame[3] == now["height"] + trim)
 
-        live = snapshot if aligned(snapshot) else self._apply(
+        live = snapshot if auxiliary or aligned(snapshot) else self._apply(
             snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width)
 
         bound_key = key
@@ -947,18 +1085,28 @@ class AggregateSession:
             if ((duplicate or (uncertain and not confirmed))
                     and (item["preview"], item["time"]) != (data["preview"][:320], data["time"])):
                 return False
-            return (not intent.is_set() and epoch == self._open_epoch and self._chats.sources.get(app) is source
-                    and (matches(self._windows.inspect()) if fixed else self._navigation_valid(app, source, live))
+            return valid_target()
+
+        def valid_target():
+            current = self._group is group if group else self._chats.sources.get(app) is source
+            return (not intent.is_set() and epoch == self._open_epoch and current
+                    and (matches(self._windows.inspect()) if fixed or auxiliary else self._navigation_valid(app, source, live))
                     and epoch == self._open_epoch and not intent.is_set())
 
         guard.cancelled = intent.is_set
         guard.focus_input = getattr(intent, "focus_input", False)
         guard.previous_page = source.opened_page
-        if app == "qq" and not duplicate and item["title"] in QQ_PAGES:
-            guard.page_title = item["title"]
+        if group:
+            guard.scope = group
+            guard.pane_valid = valid_target
+            guard.confirm = lambda row: guard(row, confirmed=True)
+        elif not duplicate:
+            guard.collection = collection_names(app, item["title"])
+        if not group and app == "qq" and not duplicate and (item["title"] in QQ_PAGES or guard.collection):
+            guard.page_title = item["title"] if item["title"] in QQ_PAGES else guard.collection[0]
             if callable(getattr(type(self._windows), "qq_page_window", None)):
-                guard.page_window = lambda: self._windows.qq_page_window(source.identity, item["title"])
-        if app == "wechat" and not fixed and not provider and not duplicate:
+                guard.page_window = lambda: self._windows.qq_page_window(source.identity, guard.page_title)
+        if not group and app == "wechat" and not fixed and not provider and not duplicate:
             # A successful selection can clear mentions or change the snippet.
             # Relax only *after* native selection of the verified same row.
             guard.confirm = lambda row: guard(row, confirmed=True)
@@ -1004,17 +1152,38 @@ class AggregateSession:
                     # Opening a collection says nothing about the individual
                     # chats inside it. It is never a verified drop target.
                     intent.opened_page = True
-                    source.opened_page = "" if page.xid else item["title"]
+                    source.opened_page = "" if page.xid else getattr(guard, "page_title", item["title"])
                     source.selected = ""
                     self._destination = None
+                    if page.surface:
+                        from aggregate_groups import NativeGroup
+                        opened = NativeGroup(provider or self._provider, app, source.identity, item,
+                                             guard.collection, page.surface)
+                        try:
+                            data = opened.read(initial=True)
+                        except Exception:
+                            data = None
+                        if data:
+                            opened.update(data, source.width)
+                        else:
+                            opened.partial = opened.pending = True
+                            opened.publish()
+                        live = self._windows.inspect()
+                        if (not intent.is_set() and identity(live, app) == source.identity
+                                and (matches(live) if not page.xid else live.get("active_id") == page.xid)):
+                            self._group = opened
+                        else:
+                            ok = False
                 else:
                     source.opened_page = ""
                     source.selected = token
                     source.acknowledge(item)
                     # Keep only the latest confirmed destination. Another navigation
                     # invalidates it even if the user quickly returns to this app.
-                    self._destination = None if duplicate or fixed else (
-                        epoch, token, app, source.identity, bound_key, item["title"], provider or self._provider)
+                    self._destination = None if duplicate or fixed or auxiliary else (
+                        epoch, token, app, source.identity, bound_key, item["title"], group or provider or self._provider)
+                    if group:
+                        group.publish()
                 if page and page.xid:
                     # An independent page owns focus. Leave its geometry alone.
                     self._observe(live)
@@ -1039,7 +1208,7 @@ class AggregateSession:
             if not self._destination or self._native or not self._state["enabled"]:
                 return None
             epoch, opened, app, owner, key, title, reader = self._destination
-            source = self._chats.sources.get(app)
+            source = reader.source if reader is self._group else self._chats.sources.get(app)
             if (epoch != self._open_epoch or opened != token or not source or source.identity != owner
                     or source.selected != token or not all(owner) or not source.width
                     or sum(item["title"] == title for item in source.entries()) != 1):
@@ -1071,7 +1240,21 @@ class AggregateSession:
         if self._native and payload["action"] != "refresh":
             return "not_ready"
         self._observe(snapshot)
+        if payload["action"] in ("group_back", "group_refresh"):
+            return self._group_command(snapshot, payload, intent)
         if payload["action"] == "open":
+            group = self._group
+            if group and group.source.selected:
+                if not group.lookup(payload["id"]):
+                    return "conversation_gone"
+                try:
+                    if not self._prepare_group(snapshot, group, intent):
+                        return "group_unavailable"
+                except Exception:
+                    return "group_unavailable"
+                snapshot = self._windows.inspect()
+                if intent.is_set() or identity(snapshot, group.app) != group.identity:
+                    return "interrupted"
             return self._open(snapshot, payload["id"], intent=intent)
         if payload["action"] == "refresh":
             if self._avatars is not None:
@@ -1205,7 +1388,7 @@ class AggregateSession:
                 if self._locating and payload["id"] == self._locating_id:
                     self._open_epoch += 1
                 error = ""
-            elif action in ("refresh", "open", "sidebar", "native", "resume"):
+            elif action in ("refresh", "open", "sidebar", "native", "resume", "group_back", "group_refresh"):
                 if action in ("open", "sidebar"):
                     self._open_epoch += 1
                 try:

@@ -6,7 +6,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 
-from aggregate_labels import parse_row
+from aggregate_labels import collection_names, parse_row
 
 
 def identity(snapshot, app):
@@ -105,6 +105,8 @@ class Source:
             # replace a picture. A virtual slot by itself is not an identity.
             if portraits and (picture := portraits.get((key, positions[key]))):
                 data["avatar"] = picture
+            if collection_names(app, data["title"]):
+                data["collection"] = True
             catalog[key] = {**data, "app": app, "supplemental": True,
                             "id": prior["id"] if prior else secrets.token_urlsafe(16)}
         visible = [signature(item) for item in self.rows.values()]
@@ -312,6 +314,8 @@ class Source:
                 replaced += 1
             token = old["id"] if same else secrets.token_urlsafe(16)
             item = {**data, "id": token, "app": app}
+            if not scanned.get("group") and collection_names(app, item["title"]):
+                item["collection"] = True
             item["preview"] = item["preview"][:320]
             if data["precision"] in ("minute", "second"):
                 if same and (item["preview"] != old["preview"] or item["unread"] > old["unread"]
