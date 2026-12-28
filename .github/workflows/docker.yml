@@ -54,6 +54,7 @@ jobs:
         platforms: arm64
 
     - name: Set up Docker Buildx
+      id: builder
       uses: docker/setup-buildx-action@v3
 
     - name: Login to GitHub Container Registry
@@ -98,7 +99,13 @@ jobs:
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
         cache-from: type=gha
-        cache-to: type=gha,mode=max
+        cache-to: type=gha,mode=min,ignore-error=true
+
+    - name: Free the temporary builder cache before pulling both platforms
+      if: github.event_name == 'push'
+      env:
+        BUILDER: ${{ steps.builder.outputs.name }}
+      run: docker buildx prune --builder "$BUILDER" --all --force
 
     - name: Verify the published index and installed applications
       if: github.event_name == 'push'
@@ -111,7 +118,7 @@ jobs:
         set -euo pipefail
         docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > "$RUNNER_TEMP/index.json"
         jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]' "$RUNNER_TEMP/index.json"
-        for tag in "$VERSION" latest; do
+        for tag in "$VERSION" "${VERSION%.*}" "${VERSION%%.*}" latest; do
           docker buildx imagetools inspect "$IMAGE:$tag" > "$RUNNER_TEMP/manifest.txt"
           grep -E "^Digest:[[:space:]]+$DIGEST$" "$RUNNER_TEMP/manifest.txt"
           echo "$IMAGE:$tag $DIGEST"
@@ -125,6 +132,7 @@ jobs:
             command -v xsetroot
             test -x /usr/bin/wechat
             test -x /usr/bin/qq
+            dpkg-query -W wechat linuxqq
             cd /scripts
             python3 -B -c "import aggregate_session, aggregate_forward, xdnd_receiver, container_download"
             /lsiopy/bin/python3 -c "from importlib.metadata import version; assert version(\"pixelflux\") == \"2.2.3\""

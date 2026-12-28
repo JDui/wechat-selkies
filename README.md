@@ -484,7 +484,7 @@ docker build -t wechat-selkies:3.0.0 .
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
 - `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.0.0 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
-如果构建时 QQ 下载报 `curl: (22) ... error: 403`，说明官方 CDN 拒绝了自动化下载，此时用任意可达地址替代即可（内网镜像、对象存储，或本机临时 HTTP 服务）：
+默认构建从腾讯获取 QQ 3.2.36 的临时下载链接，按架构校验 SHA-256。若构建网络无法访问腾讯服务，可用 `QQ_LOCAL_URL` 指向已自行校验的同架构安装包。示例使用本地 HTTP 服务。
 
 ```bash
 # 例：从 1.59 镜像导出 QQ 包并起一个临时 HTTP 源
@@ -504,7 +504,7 @@ docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.
 docker save -o wechat-selkies-3.0.0-amd.tar wechat-selkies:3.0.0
 ```
 
-仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及字体安装脚本 `scripts/install_harmony_fonts.py`，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
+仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ 和字体安装脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
 
 ## 故障排查
 

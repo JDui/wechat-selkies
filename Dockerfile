@@ -23,8 +23,7 @@ LABEL org.opencontainers.image.licenses="GPL-3.0-only"
 # Inherit BuildKit's automatic arguments. Use the image architecture on legacy builders.
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
-# Optional mirror for the QQ .deb.  The official CDN regularly returns 403 for automated
-# downloads, so any reachable URL (internal mirror, host share, object storage) can be used.
+# Optional operator-provided QQ package, for offline mirrors.
 ARG QQ_LOCAL_URL=""
 ARG UBUNTU_APT_MIRROR="https://mirrors.tuna.tsinghua.edu.cn/ubuntu/"
 RUN echo "Building WeChat-Selkies on $BUILDPLATFORM, targeting $TARGETPLATFORM"
@@ -78,41 +77,22 @@ RUN case "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" in \
     rm -f wechat.deb && \
     echo "WeChat installation completed for $WECHAT_ARCH (installed version: ${INSTALLED_WECHAT_VERSION})"
 
-# Install QQ based on target architecture (resolve latest URL from official Linux QQ config)
-RUN case "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" in \
-    "linux/amd64") \
-        QQ_ARCH_KEY="x64DownloadUrl"; \
-        QQ_FALLBACK_URL="https://dldir1v6.qq.com/qqfile/qq/QQNT/Linux/QQ_3.2.22_251203_amd64_01.deb"; \
-        QQ_ARCH="x86_64" ;; \
-    "linux/arm64") \
-        QQ_ARCH_KEY="armDownloadUrl"; \
-        QQ_FALLBACK_URL="https://dldir1v6.qq.com/qqfile/qq/QQNT/Linux/QQ_3.2.22_251203_arm64_01.deb"; \
-        QQ_ARCH="arm64" ;; \
-    *) \
-        echo "Unsupported platform: $TARGETPLATFORM" >&2; \
-        echo "Supported platforms: linux/amd64, linux/arm64" >&2; \
-        exit 1 ;; \
-    esac && \
-    QQ_LOCAL_DEB="$(ls /tmp/linuxqq_*.deb 2>/dev/null | head -n 1)" && \
+# Fetch the selected release using the QQ download service. Do not cache expiring URLs.
+COPY scripts/fetch_qq.py /tmp/
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    bundled="$(find /tmp -maxdepth 1 -type f -name 'linuxqq_*.deb' -print -quit)"; \
     if [ -n "$QQ_LOCAL_URL" ]; then \
-        echo "Downloading QQ package from mirror: $QQ_LOCAL_URL" && \
-        curl -fsSL -o qq.deb "$QQ_LOCAL_URL"; \
-    elif [ -n "$QQ_LOCAL_DEB" ]; then \
-        echo "Using bundled QQ package: $QQ_LOCAL_DEB (official CDN download skipped)" && \
-        cp "$QQ_LOCAL_DEB" qq.deb; \
+        curl -fsSL --retry 3 -o qq.deb "$QQ_LOCAL_URL"; \
+    elif [ -n "$bundled" ]; then \
+        cp "$bundled" qq.deb; \
     else \
-        QQ_CONFIG_URL="https://cdn-go.cn/qq-web/im.qq.com_new/latest/rainbow/linuxConfig.js" && \
-        QQ_CONFIG="$(curl -fsSL "$QQ_CONFIG_URL" | tr -d '\n')" && \
-        QQ_VERSION="$(echo "$QQ_CONFIG" | sed -n 's/.*\"version\":\"\([^\"]*\)\".*/\1/p')" && \
-        QQ_URL="$(echo "$QQ_CONFIG" | sed -n "s/.*\"${QQ_ARCH_KEY}\":{\"deb\":\"\([^\"]*\)\".*/\1/p")" && \
-        if [ -z "$QQ_URL" ]; then QQ_URL="$QQ_FALLBACK_URL"; fi && \
-        echo "Downloading QQ for $QQ_ARCH architecture from: $QQ_URL (version: ${QQ_VERSION:-unknown})" && \
-        curl -fsSL -o qq.deb "$QQ_URL"; \
-    fi && \
-    echo "Installing QQ..." && \
-    (dpkg -i qq.deb || (apt-get update && apt-get install -f -y && dpkg -i qq.deb)) && \
-    rm -f qq.deb && \
-    echo "QQ installation completed for $QQ_ARCH"
+        python3 /tmp/fetch_qq.py "$arch" qq.deb; \
+    fi; \
+    test "$(dpkg-deb -f qq.deb Architecture)" = "$arch"; \
+    echo "Installing QQ $(dpkg-deb -f qq.deb Version) for $arch"; \
+    dpkg -i qq.deb || (apt-get update && apt-get install -f -y && dpkg -i qq.deb); \
+    rm -f qq.deb /tmp/fetch_qq.py
 
 # Clean up
 RUN apt-get purge -y --autoremove
