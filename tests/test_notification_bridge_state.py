@@ -36,6 +36,30 @@ class NotificationBridgeStateTests(unittest.TestCase):
             spec.loader.exec_module(module)
         return module, state_path
 
+    def test_native_forward_requires_a_loopback_request_and_live_confirmation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bridge, _ = self.load_bridge(temporary)
+            bridge.AGGREGATE = mock.Mock()
+            bridge.AGGREGATE.command.return_value = {"ok": True}
+            bridge.AGGREGATE.drop_target.return_value = {"xid": 5, "pid": 8}
+            handler = mock.Mock(path="/drop-target", client_address=("127.0.0.1", 5000),
+                                headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{bridge.PORT}",
+                                         "X-Requested-With": "XMLHttpRequest"})
+            handler._read_body.return_value = b'{"open":true,"id":"sample"}'
+            for header in ("Origin", "X-Forwarded-For"):
+                with mock.patch.dict(handler.headers, {header: "https://example.org"}):
+                    bridge.NotificationBridgeHandler.do_POST(handler)
+                    handler._send_json.assert_called_with(403, {"ok": False})
+            bridge.AGGREGATE.command.assert_not_called()
+            bridge.NotificationBridgeHandler.do_POST(handler)
+            bridge.AGGREGATE.command.assert_called_once_with({"action": "open", "id": "sample"})
+            handler._send_json.assert_called_with(200, {"ok": True, "target": {"xid": 5, "pid": 8}})
+            bridge.AGGREGATE.drop_target.return_value = None
+            handler._read_body.return_value = b'{"id":"sample"}'
+            bridge.NotificationBridgeHandler.do_POST(handler)
+            handler._send_json.assert_called_with(409, {"ok": False, "target": None})
+            self.assertEqual(bridge.AGGREGATE.command.call_count, 1)
+
     def test_open_acknowledges_only_events_queued_before_verified_navigation(self):
         with tempfile.TemporaryDirectory() as temporary:
             bridge, _ = self.load_bridge(temporary)

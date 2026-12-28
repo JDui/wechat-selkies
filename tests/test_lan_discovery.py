@@ -87,7 +87,7 @@ class LanDiscoveryTests(unittest.TestCase):
             handler.path = "/discovery"
             handler.send_json = mock.Mock()
             with mock.patch.dict(os.environ, {"NOTIFICATION_BRIDGE_MODE_PATH": str(state)}), \
-                 mock.patch.object(session_auth_bridge.urllib.request, "urlopen", side_effect=AssertionError("desktop is asleep")), \
+                 mock.patch("urllib.request.urlopen", side_effect=AssertionError("desktop is asleep")), \
                  mock.patch.object(session_auth_bridge, "request_has_valid_session", side_effect=AssertionError("discovery is public")):
                 handler.do_GET()
             status, payload = handler.send_json.call_args.args

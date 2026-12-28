@@ -1169,6 +1169,25 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             data = parse_qs(body.decode("utf-8", errors="replace"))
             payload = {key: values[0] for key, values in data.items() if values}
 
+        if parsed.path == "/drop-target":
+            # Local XDND worker only. No path, text or attachment crosses HTTP.
+            if (self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{PORT}"
+                    or self.headers.get("Origin") or self.headers.get("X-Forwarded-For")
+                    or self.headers.get("X-Requested-With") != "XMLHttpRequest"
+                    or not isinstance(payload, dict) or not isinstance(payload.get("id"), str)):
+                self._send_json(403, {"ok": False})
+                return
+            token = payload["id"]
+            try:
+                if payload.get("open") is True and not AGGREGATE.command({"action": "open", "id": token})["ok"]:
+                    self._send_json(409, {"ok": False})
+                    return
+                target = AGGREGATE.drop_target(token)
+            except Exception:
+                target = None
+            self._send_json(200 if target else 409, {"ok": bool(target), "target": target})
+            return
+
         if parsed.path == "/aggregate":
             # This endpoint can start local clients. Require a JSON request so
             # a cross-origin HTML form cannot operate an authenticated desktop.

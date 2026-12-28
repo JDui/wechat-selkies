@@ -48,24 +48,61 @@
       return c.width > 0 && c.height > 0 && r.width > 100 && r.height > 100;
     }).sort(function (a, b) { return b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height; })[0];
   }
+  var forward, highlighted, releaseTimer, dragStart, routing = false;
+  function highlight(token) {
+    var next = token && document.querySelector('.aggregate-chat[data-conversation="' + CSS.escape(token) + '"]');
+    if (highlighted === next) return;
+    if (highlighted) delete highlighted.dataset.drop;
+    highlighted = next;
+    if (next) next.dataset.drop = "1";
+  }
   function railGeometry(canvas, r) {
     var rail = document.getElementById("selkies-aggregate-rail");
-    if (!rail || rail.hidden) return null;
-    var tab = rail.dataset.overlay === "1" && rail.dataset.folded === "1";
-    var target = tab ? rail.querySelector('[data-aggregate-action="expand"]') : rail;
-    if (!target || target.hidden || getComputedStyle(target).visibility !== "visible") return null;
-    // The dock can be hidden inside a folded drawer. Only the visible rail
-    // or its tab may receive drops, with no desktop padding over chat content.
-    var bounds = rail.getBoundingClientRect(), hit = tab ? target.getBoundingClientRect() : bounds;
-    var left = Math.max(0, r.left, bounds.left, hit.left), top = Math.max(0, r.top, bounds.top, hit.top);
-    var right = Math.min(window.innerWidth, r.right, bounds.right, hit.right);
-    var bottom = Math.min(window.innerHeight, r.bottom, bounds.bottom, hit.bottom);
-    var x = Math.ceil((left - r.left) * canvas.width / r.width), y = Math.ceil((top - r.top) * canvas.height / r.height);
-    var width = Math.floor((right - r.left) * canvas.width / r.width) - x;
-    var height = Math.floor((bottom - r.top) * canvas.height / r.height) - y;
-    return width > 0 && width < canvas.width && height > 0 ? [x, y, width, height] : null;
+    if (!rail || rail.hidden || rail.dataset.native || getComputedStyle(rail).visibility !== "visible" ||
+        (rail.dataset.overlay === "1" && rail.dataset.folded === "1")) return null;
+    var tools = rail.querySelector(".aggregate-utilities");
+    var bounds = rail.getBoundingClientRect(), bar = tools.getBoundingClientRect();
+    var clip = rail.querySelector(".aggregate-body").getBoundingClientRect();
+    function map(box, viewport) {
+      var left = Math.max(0, r.left, bounds.left, viewport.left, box.left);
+      var top = Math.max(0, r.top, bounds.top, viewport.top, box.top);
+      var right = Math.min(window.innerWidth, r.right, bounds.right, viewport.right, box.right);
+      var bottom = Math.min(window.innerHeight, r.bottom, bounds.bottom, viewport.bottom, box.bottom);
+      var x = Math.ceil((left - r.left) * canvas.width / r.width);
+      var y = Math.ceil((top - r.top) * canvas.height / r.height);
+      var width = Math.floor((right - r.left) * canvas.width / r.width) - x;
+      var height = Math.floor((bottom - r.top) * canvas.height / r.height) - y;
+      return width > 0 && width < canvas.width && height > 0 ? [x, y, width, height] : null;
+    }
+    // The two clipboard buttons, mail, next and refresh share one download
+    // lane. Exclude network stats, health indicators, header and drawer tab.
+    var buttons = Array.from(tools.querySelectorAll(
+      '[data-dock-action="client-to-remote"],[data-dock-action="remote-to-client"],[data-aggregate-action]'
+    )).map(function (node) { return node.getBoundingClientRect(); }).filter(function (b) { return b.width && b.height; });
+    var download = null;
+    if (buttons.length) {
+      var top = Math.min(...buttons.map(b => b.top)), bottom = Math.max(...buttons.map(b => b.bottom));
+      download = map({ left: bar.left, right: bar.right, top: top, bottom: bottom }, clip);
+      tools.style.setProperty("--drop-top", (top - bar.top) + "px");
+      tools.style.setProperty("--drop-height", (bottom - top) + "px");
+    }
+    var area = map(bounds, bounds);
+    if (area) {
+      var list = rail.querySelector(".aggregate-list").getBoundingClientRect();
+      var viewport = { top: Math.max(clip.top, list.top), bottom: Math.min(clip.bottom, list.bottom),
+        left: Math.max(clip.left, list.left), right: Math.min(clip.right, list.right) };
+      var rows = [];
+      // Never lease a stale recipient left over from an idle scroll.
+      for (var [node, box] of routing ? window.selkiesAggregate.visibleRows() : []) {
+        var rect = map(box, viewport);
+        if (rect && !node.disabled) rows.push(rect.concat(node.dataset.conversation));
+      }
+      forward = { area: area, rows: rows };
+    }
+    return download;
   }
   function geometry(shell) {
+    forward = undefined;
     var aggregate = shell.dataset.aggregate === "1";
     if (document.hidden || (!aggregate && shell.getAttribute("data-visible") !== "1")) return null;
     var canvas = surface();
@@ -124,12 +161,20 @@
     var label = shell.querySelector("#selkies-dock-drop-label");
     var dropText = phase === "target" ? "拖入以下载到本机" : phase === "preparing" ? "正在准备下载…" : "";
     if (label.textContent !== dropText) label.textContent = dropText;
+    if (shell.dataset.aggregate === "1") {
+      var utilities = shell.closest(".aggregate-utilities");
+      if (utilities) utilities.dataset.download = dropText;
+      highlight(phase === "forward-target" && holding ? state.target : "");
+      if (phase === "forwarded") showNotice(hint, "forwarded:" + state.transfer,
+        "已交给目标会话，请在聊天窗口确认", null, 3200);
+    }
     var jobs = state.jobs || [], latest = jobs[jobs.length - 1];
-    if (!active && (phase === "error" || (latest && latest.state === "error"))) {
+    if (phase === "error" || (phase === "idle" && latest && latest.state === "error")) {
       var error = state.error || (latest && latest.error);
       var errorKey = state.error_id || (latest && latest.id) || error;
       showNotice(hint, "error:" + errorKey, friendlyError(error), null, 4000);
-    } else if (phase === "unsupported") showNotice(hint, "unsupported:" + dragSerial, "请拖入已下载的普通文件", null, 4000);
+    } else if (phase === "unsupported") showNotice(hint, "unsupported:" + dragSerial,
+      shell.dataset.aggregate === "1" ? "当前内容无法拖到此处" : "请拖入已下载的普通文件", null, 3200);
     (state.jobs || []).forEach(function (job) {
       if (job.state === "ready" && job.token) {
         link = api + "file/" + encodeURIComponent(job.id) + "?token=" + encodeURIComponent(job.token);
@@ -148,24 +193,30 @@
       hint.textContent = message; hint.dataset.message = message; hint.dataset.link = link || "";
       if (link) { var retry = document.createElement("a"); retry.href = link; retry.download = ""; retry.textContent = "浏览器未开始？点击下载"; hint.appendChild(retry); }
     }
-    hint.hidden = active || !message;
+    hint.hidden = active || phase === "forward-target" || phase === "forwarding" || !message;
   }
   async function tick() {
     clearTimeout(timer);
     var shell = document.getElementById("selkies-bottom-action-dock-shell");
-    if (!shell || busy) { timer = setTimeout(tick, 500); return; }
+    if (busy) { geometryPending = true; return; }
+    if (!shell) { timer = setTimeout(tick, 500); return; }
     decorate(shell); shell.dataset.pointerHeld = holding ? "1" : "0";
     busy = true;
     try {
       var response = await fetch(api + "geometry", {method: "POST", credentials: "same-origin", cache: "no-store",
-        signal: AbortSignal.timeout(4000), headers: {"Content-Type": "application/json"}, body: JSON.stringify({client: client, rect: geometry(shell)})});
+        signal: AbortSignal.timeout(4000), headers: {"Content-Type": "application/json"}, body: JSON.stringify({client: client, rect: geometry(shell), forward: forward})});
       if (response.ok) render(shell, await response.json());
-      else if (response.status === 401) { render(shell, {phase: "idle"}); holding = false; }
-      else if (response.status === 409 && holding) render(shell, {phase: "error", error_id: "conflict:" + dragSerial, error: "下载接收区正由另一个页面使用，请关闭该页面后重试"});
-    } catch (_) { shell.dataset.dropPhase = "idle"; }
+      else if (response.status === 401) { render(shell, {phase: "idle"}); release(); }
+      else if (response.status === 409 && holding) {
+        var conflict = await response.json();
+        if (conflict.error === "another-page-active") render(shell, {phase: "error",
+          error_id: "conflict:" + dragSerial, error: "另一页面正在使用拖放区域，请关闭该页面后重试"});
+        else render(shell, {phase: "idle"});
+      }
+    } catch (_) { shell.dataset.dropPhase = "idle"; highlight(""); }
     finally {
       busy = false;
-      var transferActive = shell.dataset.dropPhase === "target" || shell.dataset.dropPhase === "preparing";
+      var transferActive = ["target", "preparing", "forwarding", "forward-target"].includes(shell.dataset.dropPhase);
       // Renew the 3-second lease less often at rest; pointerdown still refreshes
       // immediately and dragging / file preparation keeps the original cadence.
       if (geometryPending) {
@@ -176,18 +227,41 @@
   }
   document.addEventListener("pointerdown", function (e) {
     if (e.button === 0 && e.target && (e.target.tagName === "CANVAS" || e.target.id === "overlayInput")) {
-      holding = true;
+      clearTimeout(releaseTimer);
+      holding = routing = true;
+      dragStart = window.selkiesAggregate?.enabled ? [e.clientX, e.clientY] : null;
       dragSerial += 1;
       var shell = document.getElementById("selkies-bottom-action-dock-shell");
       if (shell) shell.dataset.pointerHeld = "1";
       tick();
     }
   }, true);
-  function release() { setTimeout(function () { holding = false; tick(); }, 0); }
+  document.addEventListener("pointermove", function (event) {
+    if (!holding || !dragStart || Math.hypot(event.clientX - dragStart[0], event.clientY - dragStart[1]) < 5) return;
+    dragStart = null;
+    window.selkiesAggregate?.setDragging(true);
+    tick();
+  }, { capture: true, passive: true });
+  function release() {
+    if (!holding) return;
+    dragStart = null;
+    holding = false;
+    highlight("");
+    // The X11 bridge allows a short grace period for a queued XdndDrop.
+    releaseTimer = setTimeout(function () {
+      routing = false;
+      window.selkiesAggregate?.setDragging(false);
+      tick();
+    }, 365);
+    setTimeout(tick, 0);
+  }
   document.addEventListener("pointerup", release, true);
   document.addEventListener("pointercancel", release, true);
   window.addEventListener("blur", release);
-  document.addEventListener("visibilitychange", tick);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) release();
+    tick();
+  });
   window.addEventListener("resize", tick);
   window.addEventListener("selkies-aggregate-geometry", function () {
     // Coalesce layout changes during a request without delaying the new lease.
@@ -196,6 +270,7 @@
   });
   document.addEventListener("fullscreenchange", tick);
   window.addEventListener("pagehide", function () {
+    release();
     navigator.sendBeacon(api + "geometry", new Blob([JSON.stringify({client: client, rect: null})], {type: "application/json"}));
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tick); else tick();

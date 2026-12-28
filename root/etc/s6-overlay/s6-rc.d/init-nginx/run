@@ -476,8 +476,8 @@ echo "{
   \"manifest_version\": 2,
   \"version\": \"1.0.0\",
   \"display\": \"fullscreen\",
-  \"background_color\": \"#000000\",
-  \"theme_color\": \"#000000\",
+  \"background_color\": \"#d8d8d8\",
+  \"theme_color\": \"#d8d8d8\",
   \"icons\": [
     {
       \"src\": \"icon.png\",

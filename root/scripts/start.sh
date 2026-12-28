@@ -153,6 +153,11 @@ fi
 
 patch_openbox_right_click_menu
 
+# Tile the X root itself, including gaps between windows, before clients map.
+# This runs again after X-stack recovery and needs no background process.
+xsetroot -bitmap /defaults/desktop-grid.xbm -fg '#cecece' -bg '#d8d8d8' ||
+    echo "[start] could not set the desktop grid" >&2
+
 # Configure text before any desktop apps start, including after X-stack recovery.
 # The same helper handles later DPI changes without discarding desktop settings.
 if ! /lsiopy/bin/python3 /lsiopy/lib/python3.12/site-packages/selkies/desktop_fonts.py; then

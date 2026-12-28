@@ -213,6 +213,27 @@ class AggregateWindows:
         except (error.BadWindow, ValueError):
             return False
 
+    def _article_window(self, front, wechat):
+        """A click can raise a chat over an article, never over a modal or viewer."""
+        if not wechat or front.get_attributes().override_redirect:
+            return False
+        normal = self._atom("_NET_WM_WINDOW_TYPE_NORMAL")
+        types = tuple(self._prop(front, "_NET_WM_WINDOW_TYPE"))
+        if types and types not in ((normal,), (self._atom("_KDE_NET_WM_WINDOW_TYPE_OVERRIDE"), normal)):
+            return False
+        role = bytes(self._prop(front, "WM_WINDOW_ROLE")).rstrip(b"\x00")
+        classes = {token.strip().casefold() for token in front.get_wm_class() or ()}
+        title = self._title(front)
+        if (_AUX_ROLE.search(role) or not title
+                or re.search(r"图片查看|视频播放|文件预览|登录|通话|image viewer|video player", title, re.I)):
+            return False
+        if classes & {"wechatappex", "weixinappex", "wechatwebview", "weixinwebview"}:
+            return True
+        return bool(classes & CLASSES["wechat"] and wechat.key[2]
+                    and self._first(front, "_NET_WM_PID") == wechat.key[2]
+                    and (re.search(rb"web|browser|article", role, re.I)
+                         or re.search(r"公众号|微信公众平台|微信读书|WeChat (?:Articles|Browser)", title, re.I)))
+
     def _scan(self):
         from Xlib import error
         desktop = self._first(self._root, "_NET_CURRENT_DESKTOP")
@@ -257,13 +278,14 @@ class AggregateWindows:
         active_token = next((name for name, client in windows.items() if client.win.id == active), "")
         inset_limit = max(0, area[2] - windows[active_token].min_width) if active_token else area[2]
         overlay = None
-        blocking = False
+        blocking = article = False
         if active and not active_token and active in ids:
             try:
                 front = self._conn.create_resource_object("window", active)
                 blocking = bool(front.get_wm_transient_for() or
                                 self._atom("_NET_WM_STATE_MODAL") in self._prop(front, "_NET_WM_STATE"))
                 overlay = self._geometry(front)
+                article = not blocking and self._article_window(front, windows.get("wechat"))
             except error.BadWindow:
                 pass
         frames = {name: self._geometry(c.win) for name, c in windows.items()}
@@ -284,7 +306,7 @@ class AggregateWindows:
             "xids": {app: client.key[1] for app, client in windows.items()},
             "frames": frames, "hidden": hidden, "covered": covered,
             "fixed": {app for app, client in windows.items() if client.fixed},
-            "overlay": overlay, "blocking": blocking, "origin": area[0], "top": area[1],
+            "article": article, "overlay": overlay, "blocking": blocking, "origin": area[0], "top": area[1],
             "inset_limit": inset_limit,
             "active_id": active,
             "width": area[2], "height": area[3],

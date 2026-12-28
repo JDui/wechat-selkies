@@ -345,12 +345,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 self.send_json(403, {"ok": False})
                 return
-            payload = self.read_json_body(2048)
+            payload = self.read_json_body(8192)
             if DOWNLOADS is None or payload is None:
                 self.send_json(503 if DOWNLOADS is None else 400, {"ok": False})
                 return
             try:
-                DOWNLOADS.configure(download_identity(), payload.get("client"), payload.get("rect"))
+                DOWNLOADS.configure(download_identity(), payload.get("client"), payload.get("rect"),
+                                    payload.get("forward"))
                 self.send_json(200, DOWNLOADS.status(download_identity(), payload.get("client")))
             except ValueError as error:
                 self.send_json(409, {"ok": False, "error": str(error)})

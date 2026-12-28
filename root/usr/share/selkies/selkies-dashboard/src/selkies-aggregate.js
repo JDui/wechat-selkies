@@ -20,7 +20,7 @@
   const errors = {
     conversation_gone: "会话已变化，请刷新后重新选择",
     ambiguous: "无法区分同名会话，请点微信或 QQ 在原生列表中确认",
-    open_failed: "会话位置已变或无法确认，请刷新或点微信、QQ 查看原生列表",
+    open_failed: "未确认切换，正在重新同步会话",
     locate_failed: "暂时没找到这条会话，可以点上方的微信或 QQ 在原生列表中打开",
     interrupted: "已停止查找，可重新点选会话或打开微信、QQ 原生列表",
     not_ready: "正在同步会话，请稍后重试",
@@ -50,7 +50,9 @@
   let needPictures = false;
   let railGeometry = "", listRevision = -1, observedSurface, resizeObserver;
   let unread = { wechat: false, qq: false };
-  let indexedUnread = new Set();
+  let indexedUnread = new Set(), quietUnread = new Set();
+  let dragging = false, deferredSnapshot = null;
+  let revealTimer, coveredAt = 0, edgeMotion;
   let returnPosition = null;
   const rows = new Map();
   let renderedOrder = [];
@@ -75,18 +77,42 @@
   function endMotion() {
     for (const motion of moving.values()) motion.cancel();
     moving.clear();
+    clearTimeout(revealTimer);
+    if (sweep) reveal();
   }
   reduceMotion?.addEventListener?.("change", endMotion);
 
   function sweepChat(app) {
-    if (!app || frame.hidden) return;
+    if (!app || frame.hidden || document.hidden || reduceMotion?.matches) return;
+    clearTimeout(revealTimer);
     sweep.dataset.app = app;
-    glide(sweep, [
-      { opacity: 0, transform: "translateX(-67%)" },
-      { opacity: .97, transform: "translateX(-32%)", offset: .38 },
-      { opacity: .78, transform: "translateX(-17%)", offset: .62 },
-      { opacity: 0, transform: "translateX(45%)" }
-    ], 420, "cubic-bezier(.33,.08,.28,1)");
+    coveredAt = performance.now();
+    // Crossfade tint layers on rapid switches without rewinding the reflection.
+    if (!sweep.dataset.cover) {
+      sweep.dataset.cover = "1";
+      const shine = sweep.firstElementChild;
+      if (!moving.has(shine)) glide(shine, [
+        { transform: "translate3d(-104%,0,0)" },
+        { transform: "translate3d(104%,0,0)" }
+      ], 485, "cubic-bezier(.32,.02,.22,1)");
+    }
+    revealTimer = setTimeout(reveal, 720);
+  }
+
+  function reveal() {
+    delete sweep.dataset.cover;
+    coveredAt = 0;
+  }
+
+  function finishSweep() {
+    if (!coveredAt) return;
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(reveal, Math.max(55, 172 - (performance.now() - coveredAt)));
+  }
+
+  function paintedWidth(box) {
+    const progress = edgeMotion?.effect.getComputedTiming().progress;
+    return progress == null ? box.width : edgeMotion.start + progress * (edgeMotion.end - edgeMotion.start);
   }
 
   // The rail itself is always the confirmed width. In particular, the
@@ -98,23 +124,27 @@
     moving.get(list)?.cancel();
     const next = stack.getBoundingClientRect();
     if (!next.width || !previous.box.width) return;
-    const delta = next.width - previous.box.width;
+    const delta = next.width - previous.width;
     if (!folded) {
+      const top = Math.max(0, previous.box.top - next.top);
+      const bottom = Math.max(0, next.bottom - previous.box.bottom);
       glide(stack, [
-        { clipPath: "inset(0 " + Math.max(0, delta) + "px 0 0 round 0 21px 21px 0)" },
+        { clipPath: "inset(" + top + "px " + Math.max(0, delta) + "px " + bottom + "px 0 round 0 21px 21px 0)" },
         { clipPath: "inset(0 0px 0 0 round 0 21px 21px 0)" }
-      ], 208);
+      ], 245, "cubic-bezier(.18,.78,.24,1)");
     } else if (delta < 0) {
       // Only a solid, noninteractive backing trails the closing edge. No
       // duplicate controls, chat content, focus targets or old click targets.
       const box = previous.box;
       Object.assign(edgePlate.style, { top: box.top + "px", left: box.left + "px",
-        width: box.width + "px", height: box.height + "px" });
+        width: previous.width + "px", height: box.height + "px" });
       glide(edgePlate, [
-        { opacity: 1, clipPath: "inset(0 0px 0 0 round 0 21px 21px 0)" },
-        { opacity: 0, clipPath: "inset(0 " + (-delta) + "px 0 0 round 0 26px 26px 0)" }
-      ], 182);
+        { opacity: 1, transform: "translate3d(0,0,0)" },
+        { opacity: 0, transform: "translate3d(" + delta + "px,0,0)" }
+      ], 218);
     }
+    edgeMotion = moving.get(folded ? edgePlate : stack);
+    if (edgeMotion) Object.assign(edgeMotion, { start: previous.width, end: next.width });
     // Keep avatars in place relative to the scrolling content, even if the
     // settings button moves to a second row. Only one transform per list.
     if (!overlay && previous.listTop) {
@@ -189,8 +219,7 @@
     const portrait = node.querySelector(".aggregate-portrait");
     const same = last && last.id === item.id && last.app === item.app && last.title === item.title;
     const src = item.avatar;
-    if (!same || src === null || (src === undefined &&
-        (item.preview !== last.preview || item.time !== last.time))) {
+    if (!same || src === null) {
       pendingPortraits.delete(node);
       portrait.removeAttribute("src");
       portrait.hidden = true;
@@ -212,7 +241,9 @@
       next.onload = next.onerror = null;
       if (next.naturalWidth && next.naturalHeight) {
         fallback.hidden = true;
+        const initial = portrait.hidden;
         portrait.replaceWith(next);
+        if (initial && listRevision > 0) glide(next, [{ opacity: .56 }, { opacity: 1 }], 155);
       }
     };
     next.src = src;
@@ -289,6 +320,7 @@
     node.dataset.status = status;
     node.dataset.coverage = kind;
     node.dataset.unread = unread[app] ? "1" : "0";
+    node.dataset.quiet = quietUnread.has(app) ? "1" : "0";
     let text = sourceLabels[kind] || sourceLabels.unavailable;
     let detail = text;
     const unverified = available && (kind === "unavailable" || status === "unavailable" || status === "no_list" ||
@@ -351,21 +383,41 @@
   // An unscrolled list should instead show new arrivals at the top.
   function captureAnchor() {
     if (!scroll.scrollTop || !scroll.clientHeight) return [];
+    const top = scroll.getBoundingClientRect().top;
+    return Array.from(visibleRows(3), ([node, rect]) => ({ node, offset: rect.top - top }));
+  }
+
+  // Measure only the visible slice, even with thousands of indexed rows.
+  function visibleRows(limit = 64) {
+    const result = new Map();
+    if (!scroll?.clientHeight || rail.hidden) return result;
     const box = scroll.getBoundingClientRect();
-    const entries = list.querySelectorAll("button:not([hidden])");
-    let low = 0, high = entries.length;
+    const buttons = list.querySelectorAll("button:not([hidden])");
+    let low = 0, high = buttons.length;
     while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (entries[middle].getBoundingClientRect().bottom <= box.top) low = middle + 1;
-      else high = middle;
+      const mid = (low + high) >>> 1;
+      if (buttons[mid].getBoundingClientRect().bottom <= box.top) low = mid + 1;
+      else high = mid;
     }
-    const anchor = [];
-    for (let i = low; i < Math.min(entries.length, low + 3); i++) {
-      const top = entries[i].getBoundingClientRect().top;
-      if (top >= box.bottom) break;
-      anchor.push({ node: entries[i], offset: top - box.top });
+    for (let i = low; i < buttons.length && result.size < limit; i++) {
+      const rect = buttons[i].getBoundingClientRect();
+      if (rect.top >= box.bottom) break;
+      result.set(buttons[i], rect);
     }
-    return anchor;
+    return result;
+  }
+
+  function animateOrder(previous) {
+    if (!previous?.size) return;
+    for (const [button, rect] of visibleRows()) {
+      const dy = previous.get(button)?.top - rect.top;
+      if (Math.abs(dy) > .5 && Math.abs(dy) < 260) {
+        glide(button, [{ transform: "translate3d(0," + dy + "px,0)" },
+          { transform: "translate3d(0,0,0)" }], 225);
+      } else if (!previous.has(button)) {
+        glide(button, [{ opacity: .58 }, { opacity: 1 }], 174);
+      }
+    }
   }
 
   function restoreAnchor(anchor) {
@@ -381,6 +433,9 @@
     const entries = state.enabled ? state.conversations || [] : [];
     const reordered = entries.length !== renderedOrder.length ||
       entries.some((item, i) => item.id !== renderedOrder[i]);
+    const prior = reordered && renderedOrder.length && !document.hidden && !dragging &&
+      !reduceMotion?.matches && !returnPosition ? visibleRows() : null;
+    if (prior) for (const button of prior.keys()) moving.get(button)?.cancel();
     const ids = reordered ? new Set(entries.map(item => item.id)) : null;
     const focused = document.activeElement;
     const fromList = list.contains(focused);
@@ -427,6 +482,7 @@
     }
     filterRows();
     restoreAnchor(anchor);
+    animateOrder(prior);
     if (fromList && document.activeElement !== focused && state.enabled && focused.isConnected && !focused.hidden) {
       focused.focus({ preventScroll: true });
     }
@@ -455,6 +511,7 @@
     const changing = oldFolded !== undefined && (oldFolded === "1") !== folded;
     const previous = changing && railGeometry && !reduceMotion?.matches && stack.animate ?
       { box: stack.getBoundingClientRect(), listTop: list.getBoundingClientRect().top } : null;
+    if (previous) previous.width = paintedWidth(previous.box);
     rail.dataset.overlay = overlay ? "1" : "0";
     rail.dataset.edge = edge ? "1" : "0";
     rail.dataset.folded = folded ? "1" : "0";
@@ -567,14 +624,28 @@
       }
       returnPosition = null;
     }
-    const hasUnread = Boolean(unread.wechat || unread.qq || nextUnread());
+    renderAlerts();
+  }
+
+  function renderAlerts() {
+    if (!rail) return;
+    const hasUnread = Boolean(unread.wechat || unread.qq || indexedUnread.size);
     rail.querySelector('[data-aggregate-action="next"]').disabled = !hasUnread;
-    rail.querySelector('[data-aggregate-action="expand"]').dataset.unread = hasUnread ? "1" : "0";
+    const expand = rail.querySelector('[data-aggregate-action="expand"]');
+    expand.dataset.unread = hasUnread ? "1" : "0";
+    expand.dataset.quiet = quietUnread.size ? "1" : "0";
   }
 
   function sync(next) {
     if (!next || typeof next.enabled !== "boolean" || !Array.isArray(next.available) ||
         !Number.isSafeInteger(next.revision) || next.revision <= state.revision) return;
+    // Keep the recipient still under a held drag. Avatar deltas are relative
+    // to the last rendered revision until release.
+    if (dragging && next.enabled && !next.native && !state.native && state.enabled &&
+        state.inset === next.inset) {
+      if (!deferredSnapshot || next.revision > deferredSnapshot.revision) deferredSnapshot = next;
+      return;
+    }
     // A true avatar marker confirms that this exact image has remained
     // current since our request. Use the snapshot even during a native
     // visit, when the rendered DOM deliberately trails the server state.
@@ -601,6 +672,8 @@
       .map(item => item.app));
     const alertsChanged = changed || Object.keys(apps).some(app => alerts.has(app) !== indexedUnread.has(app));
     indexedUnread = alerts;
+    quietUnread = new Set((state.conversations || []).filter(item => item.muted && item.unread > 0)
+      .map(item => item.app));
     render();
     if (alertsChanged) hooks?.unreadChanged?.();
     if (changed && next.enabled) restorePlatformIcons();
@@ -633,7 +706,10 @@
   async function send(command) {
     if (busy) {
       if (pendingAction === "leave" || queued?.action === "leave") return;
-      if (command.action === "open" && command.id === openingId && !navigation?.cancelled) return;
+      if (command.action === "open" && command.id === openingId && !navigation?.cancelled) {
+        if (queued?.action === "open") queued = null;
+        return;
+      }
       if (navigation && command.id !== navigation.id) cancelNavigation();
       queued = command;
       if (command.action === "leave") {
@@ -642,11 +718,13 @@
       }
       return;
     }
+    if (dragging) window.selkiesAggregate.setDragging(false);
     busy = true;
     pendingAction = command.action;
     openingId = command.action === "open" ? command.id : "";
-    hooks.before();
-    render();
+    hooks.before(command.action);
+    if (openingId) rail.setAttribute("aria-busy", "true");
+    else render();
     const pending = command.action === "open" && rows.get(command.id);
     const destination = pending?.item?.app || command.app;
     const switching = pending && command.id !== state.active_conversation;
@@ -655,7 +733,8 @@
       state.coverage?.[pending.item.app]?.backfill === "running");
     // Off-screen searches may take seconds. Give those exactly one sweep
     // on verified arrival, and start fast transitions with the dispatch.
-    if (switching && !locating) sweepChat(destination);
+    const sweepOnArrival = locating || frame.hidden;
+    if (switching && !sweepOnArrival) sweepChat(destination);
     if (locating) {
       navigation = { id: command.id, cancelled: false };
       pending.node.setAttribute("aria-busy", "true");
@@ -673,13 +752,13 @@
       sync(result.aggregate);
       if (navigation?.cancelled && result.error === "interrupted") return;
       if (!response.ok || !result.ok || !result.aggregate) {
-        const recoverable = result.error === "locate_failed" || result.error === "interrupted";
+        const recoverable = ["locate_failed", "interrupted", "open_failed", "conversation_gone"].includes(result.error);
         hooks.notice(errors[result.error] || "无法切换模式，请检查服务端版本后重试", !recoverable);
       } else if (["open", "focus", "native", "launch"].includes(command.action)) {
         if (command.action !== "launch" && result.aggregate.active === destination &&
             (command.action !== "open" || result.aggregate.active_conversation === command.id)) {
           hooks.acknowledge?.(destination, result.read_through);
-          if (switching && locating && !queued &&
+          if (switching && sweepOnArrival && !queued &&
               state.active_conversation === command.id) sweepChat(destination);
         }
         drawer = false;
@@ -713,8 +792,10 @@
       queued = null;
       if (followup && (state.enabled || followup.action === "enter")) send(followup);
       else {
-        render();
-        hooks.changed();
+        finishSweep();
+        if (command.action === "open" && rail.dataset.overlay === "0") rail.setAttribute("aria-busy", "false");
+        else render();
+        hooks.changed(command.action);
       }
     }
   }
@@ -889,8 +970,7 @@
         drawer = action === "expand";
         render();
       } else {
-        drawer = action === "expand";
-        send({ action: "sidebar", expanded: drawer });
+        send({ action: "sidebar", expanded: action === "expand" });
       }
     } else if (action === "open") {
       send({ action, id: target.dataset.conversation });
@@ -967,7 +1047,9 @@
     frame.hidden = true;
     frame.setAttribute("aria-hidden", "true");
     sweep = document.createElement("div");
+    sweep.appendChild(document.createElement("i"));
     frame.appendChild(sweep);
+    for (let i = 0; i < 4; i++) frame.appendChild(document.createElement("span"));
     document.body.appendChild(frame);
     backdrop = document.createElement("div");
     backdrop.id = "selkies-aggregate-backdrop";
@@ -1086,6 +1168,28 @@
         rail.getBoundingClientRect().width >= 65 ? state.active : "";
     },
     get revision() { return needPictures ? -1 : state.revision; },
+    visibleRows,
+    setDragging(active) {
+      if (active === dragging) return;
+      dragging = active;
+      if (active) {
+        closeMenu();
+        for (const [node, motion] of moving) {
+          if (list?.contains(node)) motion.cancel();
+        }
+      } else if (deferredSnapshot) {
+        const next = deferredSnapshot;
+        deferredSnapshot = null;
+        sync(next);
+      }
+    },
+    isMutedEvent(event) {
+      if (!state.enabled || !event) return false;
+      if (typeof event.muted === "boolean") return event.muted;
+      if (!event.title || event.title === apps[event.app]) return false;
+      const matches = (state.conversations || []).filter(row => row.app === event.app && row.title === event.title);
+      return matches.length === 1 && !!matches[0].muted;
+    },
     hasUnread(app) { return state.enabled && indexedUnread.has(app); },
     setVisible(value) {
       if (visible === value) return;
@@ -1099,7 +1203,10 @@
     setUnread(wechat, qq) {
       if (unread.wechat === wechat && unread.qq === qq) return;
       unread = { wechat, qq };
-      render();
+      if (rail && !state.native) {
+        Object.keys(apps).forEach(renderSource);
+        renderAlerts();
+      }
     }
   };
 })();

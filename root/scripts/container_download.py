@@ -1,6 +1,7 @@
 """Thin X11 drag-and-drop adapter; Rust sidecar owns copy, cache and job state."""
 import json
 import os
+import re
 import threading
 import time
 from urllib.error import HTTPError, URLError
@@ -35,6 +36,48 @@ def error_details(error):
     return code, ERROR_MESSAGES.get(code, ERROR_MESSAGES["io-error"])
 
 
+DOWNLOAD = "download"
+
+
+def _valid_box(box):
+    return (isinstance(box, list) and len(box) == 4 and all(type(n) is int for n in box)
+            and min(box[:2]) >= 0 and min(box[2:]) > 0
+            and max(box[0] + box[2], box[1] + box[3]) <= 32767)
+
+
+def _inside(box, x, y):
+    return bool(box and box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3])
+
+
+def _routes(rect, forward):
+    if rect is not None and not _valid_box(rect):
+        raise DownloadError("invalid-geometry")
+    if forward is None:
+        return rect, ()
+    if not isinstance(forward, dict) or not _valid_box(forward.get("area")):
+        raise DownloadError("invalid-geometry")
+    area, rows = forward["area"], forward.get("rows")
+    if not isinstance(rows, list) or len(rows) > 64:
+        raise DownloadError("invalid-geometry")
+    tokens = set()
+    boxes = []
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 5 or not _valid_box(row[:4])
+                or not isinstance(row[4], str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", row[4])
+                or row[4] == DOWNLOAD or row[4] in tokens):
+            raise DownloadError("invalid-geometry")
+        boxes.append(row[:4])
+        tokens.add(row[4])
+    if rect:
+        boxes.append(rect)
+    for i, (x, y, w, h) in enumerate(boxes):
+        if (not _inside(area, x, y) or not _inside(area, x + w - 1, y + h - 1)
+                or any(x < a + c and x + w > a and y < b + d and y + h > b
+                       for a, b, c, d in boxes[:i])):
+            raise DownloadError("invalid-geometry")
+    return area, tuple(map(tuple, rows))
+
+
 class Downloads:
     def __init__(self, identity):
         self.identity = identity
@@ -45,6 +88,8 @@ class Downloads:
         self.error = ""
         self.error_id = ""
         self.native_ready = False
+        self.target = self.transfer = ""
+        self.forwarding = False
 
     def _sidecar_request(self, path, method="GET", payload=None, timeout=3.0):
         url = f"http://127.0.0.1:{self.port}{path}"
@@ -67,25 +112,27 @@ class Downloads:
         except (URLError, TimeoutError, OSError) as error:
             raise DownloadError("io-error") from error
 
-    def configure(self, sid, client, rect):
+    def configure(self, sid, client, rect, forward=None):
         if not isinstance(client, str) or not 16 <= len(client) <= 80 or not client.isalnum():
             raise DownloadError("invalid-client")
-        if rect is not None and (not isinstance(rect, list) or len(rect) != 4 or
-                any(type(value) is not int for value in rect) or min(rect[:2]) < 0 or
-                min(rect[2:]) <= 0 or max(rect) > 32767):
-            raise DownloadError("invalid-geometry")
+        area, rows = _routes(rect, forward)
+        if area and (not isinstance(sid, tuple) or len(sid) != 2 or not sid[0]):
+            raise DownloadError("session-expired")
         with self.lock:
             now = time.monotonic()
-            if rect is None:
+            if area is None:
                 if self.lease and self.lease[:2] == (sid, client):
                     self.lease = None
-                    if self.phase in ("target", "dragging", "unsupported"):
+                    if self.phase in ("target", "dragging", "unsupported", "forward-target"):
                         self.phase = "idle"
                 return
             if self.lease and self.lease[2] > now and self.lease[:2] != (sid, client):
                 if self.lease[0] == self.identity():
                     raise DownloadError("another-page-active")
-            self.lease = (sid, client, now + 3, rect)
+            if not self.lease or self.lease[:2] != (sid, client) or self.lease[2] < now:
+                self.target = self.transfer = self.error = self.error_id = ""
+                self.phase = "idle"
+            self.lease = (sid, client, now + 3, rect, area, rows)
 
     def current(self):
         with self.lock:
@@ -96,19 +143,75 @@ class Downloads:
 
     def geometry(self):
         lease = self.current()
-        return lease[3] if lease else None
+        return lease[4] if lease else None
+
+    @staticmethod
+    def route(lease, x, y):
+        if not lease:
+            return None
+        if _inside(lease[3], x, y):
+            return DOWNLOAD
+        return next((row[4] for row in lease[5] if _inside(row, x, y)), None)
+
+    def destination(self, lease, x, y):
+        current = self.current()
+        if not current or not lease or current[:2] != lease[:2]:
+            return None
+        # A reflow between Enter and Drop must never redirect an attachment.
+        route = self.route(lease, x, y)
+        return route if route == self.route(current, x, y) else None
 
     def event(self, phase, **fields):
         with self.lock:
             if phase == "ready":
                 self.native_ready = True
-            if phase in ("enter", "position"):
-                self.phase = "target" if fields.get("accepted", fields.get("uri_list", False)) else "unsupported"
-            elif phase == "armed":
+            if self.forwarding:
+                return
+            self.target = ""
+            if phase == "position" and fields.get("target", DOWNLOAD):
+                if not fields.get("accepted"):
+                    self.phase = "unsupported"
+                elif fields.get("target", DOWNLOAD) == DOWNLOAD:
+                    self.phase = "target"
+                else:
+                    self.phase = "forward-target"
+                    self.target = fields["target"]
+            elif phase in ("armed", "enter", "position"):
                 self.phase = "dragging"
-            elif phase == "received" or (
-                    phase in ("idle", "leave", "cancelled") and self.phase != "error"):
+            elif (phase in ("received", "idle", "leave", "cancelled")
+                  and self.phase not in ("error", "forwarded")):
                 self.phase = "idle"
+
+    def forward(self, lease, token, mime, payload, owner):
+        from aggregate_forward import prepare, deliver
+        content = prepare(mime, payload)
+        with self.lock:
+            current = self.current()
+            if (self.forwarding or not current or not lease or current[:2] != lease[:2]
+                    or not any(row[4] == token for row in current[5])):
+                raise DownloadError("session-expired")
+            self.forwarding = True
+            self.phase, self.target, self.error, self.error_id = "forwarding", "", "", ""
+            transfer = self.transfer = str(time.monotonic_ns())
+
+        def valid():
+            live = self.current()
+            return bool(live and live[:2] == lease[:2] and self.transfer == transfer)
+
+        def work():
+            try:
+                ok = deliver(token, content, owner, valid)
+            except Exception:
+                ok = False  # Never log the selection, filename or conversation.
+            with self.lock:
+                self.forwarding = False
+                if valid():
+                    self.phase = "forwarded" if ok else "error"
+                    if not ok:
+                        self.error = "未能确认目标会话接收了内容，请检查聊天窗口"
+                        self.error_id = transfer
+
+        threading.Thread(target=work, name="selkies-forward", daemon=True).start()
 
     def submit(self, files, lease):
         # The native X11 selection is still owned by Python. File validation,
@@ -169,7 +272,7 @@ class Downloads:
             phase = self.phase if own else "idle"
             error = self.error if own else ""
             error_id = self.error_id if own else ""
-            if own and jobs and phase not in ("dragging", "target", "unsupported", "error"):
+            if own and jobs and phase in ("idle", "preparing"):
                 preparing = next((job for job in jobs if job.get("state") == "preparing"), None)
                 failed = next((job for job in jobs if job.get("state") == "error"), None)
                 if preparing:
@@ -186,6 +289,8 @@ class Downloads:
                 ok=bool(payload.get("ok", False)),
                 native_ready=self.native_ready,
                 phase=phase,
+                target=self.target if own else "",
+                transfer=self.transfer if own else "",
                 error=error,
                 error_id=error_id,
                 jobs=jobs,

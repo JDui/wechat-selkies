@@ -10,7 +10,15 @@ _CLOCK = re.compile(
 )
 _RELATIVE = {"今天": 0, "today": 0, "昨天": 1, "yesterday": 1, "前天": 2}
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-_MUTED = re.compile(r"(?:消息)?免打扰|已静音|静音|muted|notifications off|do not disturb", re.I)
+_MUTED = re.compile(
+    r"(?:已开启)?(?:消息)?免打扰(?:已开启|模式)?|(?:已)?静音|(?:消息)?通知已关闭|"
+    r"muted|notifications (?:off|muted)|do not disturb|dnd", re.I,
+)
+
+
+def muted_label(value):
+    return bool(_MUTED.fullmatch(str(value or "").strip(" []【】")))
+
 _PINNED = re.compile(
     r"(?:已)?置顶(?:聊天|会话)?|(?:聊天|会话)已置顶|pinned(?: chat| conversation| to top)?", re.I,
 )
@@ -99,7 +107,7 @@ def _fields(row):
     if len(label) > 1:
         # Some peers supply the preview and time in Name but the pin only
         # as a separate descendant. Don't duplicate the title or preview.
-        return label + [p for p in parts if p not in label and _PINNED.fullmatch(p.strip("[]【】"))]
+        return label + [p for p in parts if p not in label and (_PINNED.fullmatch(p.strip("[]【】")) or muted_label(p))]
     if not label:
         return parts
     if label[0] in parts:
@@ -153,7 +161,7 @@ def parse_row(app, row, now=None):
     for field in fields:
         token = field.strip("[]【】")
         badge = _BADGE.fullmatch(token)
-        if _MUTED.fullmatch(token):
+        if _MUTED.fullmatch(token) and field != row.get("preview"):
             muted = True
         elif badge:
             unread = int(badge[1] or badge[2])
@@ -200,5 +208,5 @@ def parse_row(app, row, now=None):
     return {
         "title": title, "preview": preview, "time": time, "updated_at": updated_at,
         "precision": precision, "unread": _integer(row.get("unread", unread)),
-        "muted": bool(row.get("muted", muted)), "pinned": pinned,
+        "muted": row["muted"] if isinstance(row.get("muted"), bool) else muted, "pinned": pinned,
     }

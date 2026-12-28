@@ -286,7 +286,7 @@ LABEL org.opencontainers.image.description="WeChat Linux desktop with AMD Radeon
 RUN rm -f /etc/apt/sources.list.d/intel-graphics.list /etc/apt/preferences.d/intel-media
 RUN apt-get update -o Acquire::Retries=5 && \
     apt-get install -y --no-install-recommends \
-      at-spi2-core python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus-daemon \
+      x11-xserver-utils at-spi2-core python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus-daemon \
       fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji && \
     if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
       apt-get install -y --no-install-recommends \
@@ -301,7 +301,7 @@ RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
     PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
     rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
 
-LABEL org.opencontainers.image.version="2.12.4"
+LABEL org.opencontainers.image.version="2.12.5"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple

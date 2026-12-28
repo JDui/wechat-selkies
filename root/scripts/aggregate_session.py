@@ -63,6 +63,7 @@ class AggregateSession:
         self._native_owner = None
         self._chats = ChatIndex()
         self._provider = provider
+        self._destination = None
         self._pager = provider
         self._backfill = os.environ.get("SELKIES_AGGREGATE_BACKFILL", "true").lower() not in {
             "no", "off", "false", "0"}
@@ -525,6 +526,7 @@ class AggregateSession:
                 return "other"
 
     def _leave(self):
+        self._destination = None
         self._open_epoch += 1
         self._covered_by_rail = ""
         self._last_poll = 0
@@ -562,7 +564,7 @@ class AggregateSession:
         # Explicit navigation. Never pass a historical slot to activate().
         if self._locating:
             return "interrupted"
-        if app in snapshot.get("hidden", ()):
+        if app in snapshot.get("hidden", ()) or snapshot.get("article"):
             snapshot = self._apply(snapshot, app, focus=True, left_inset=self._inset(snapshot),
                                    native_width=source.width)
             if snapshot["active"] != app or identity(snapshot, app) != source.identity:
@@ -643,7 +645,7 @@ class AggregateSession:
             return "conversation_gone"
         app, source, key, item = found
         pid, _ = source.identity
-        if snapshot.get("blocking") or snapshot.get("overlay"):
+        if snapshot.get("blocking") or (snapshot.get("overlay") and not snapshot.get("article")):
             return "focus_failed"
         fixed = app in snapshot.get("fixed", ())
         if not pid or not self._provider:
@@ -693,18 +695,47 @@ class AggregateSession:
         live = snapshot if aligned(snapshot) else self._apply(
             snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width)
 
-        def guard(row):
+        bound_key = key
+
+        def guard(row, *, confirmed=False):
             data = parse_row(app, row)
-            if not data or row.get("key") != key or data["title"] != item["title"]:
+            if not data or row.get("key") != bound_key or data["title"] != item["title"]:
                 return False
             if position and row.get("position") and row["position"] != position:
                 return False
-            if ((duplicate or uncertain)
+            if ((duplicate or (uncertain and not confirmed))
                     and (item["preview"], item["time"]) != (data["preview"][:320], data["time"])):
                 return False
             return (epoch == self._open_epoch and self._chats.sources.get(app) is source
                     and (matches(self._windows.inspect()) if fixed else self._navigation_valid(app, source, live))
                     and epoch == self._open_epoch)
+
+        if app == "wechat" and not fixed and not provider and not duplicate:
+            # A successful selection can clear mentions or change the snippet.
+            # Relax only *after* native selection of the verified same row.
+            guard.confirm = lambda row: guard(row, confirmed=True)
+
+            def recover(rows):
+                nonlocal bound_key
+                old = [signature(v) for v in source.rows.values()]
+                current = []
+                for row in rows:
+                    data = parse_row(app, row)
+                    if not data:
+                        return None
+                    current.append((data["title"], data["preview"][:320], data["time"]))
+                target = signature(item)
+                if (target not in current or sum(v[0] == item["title"] for v in current) != 1
+                        or target not in old):
+                    return None
+                i, j = old.index(target), current.index(target)
+                if not any(0 <= i + d < len(old) and 0 <= j + d < len(current)
+                           and old[i + d] == current[j + d] for d in (-1, 1)):
+                    return None
+                bound_key = rows[j]["key"]
+                return bound_key
+
+            guard.recover = recover
 
         ok = False
         try:
@@ -717,6 +748,10 @@ class AggregateSession:
             if ok:
                 source.selected = token
                 source.acknowledge(item)
+                # Keep only the latest confirmed destination. Another navigation
+                # invalidates it even if the user quickly returns to this app.
+                self._destination = None if duplicate or fixed else (
+                    epoch, token, app, source.identity, bound_key, item["title"], provider or self._provider)
                 if navigation_width == self._inset(live) and aligned(live):
                     self._last_layout_key = self._layout_key(live, app, source.width)
                     self._observe(live)
@@ -726,7 +761,36 @@ class AggregateSession:
                 self._arrange(live, previous)
             else:
                 self._arrange(live, passive=True)
+        if not ok:
+            self._request_scan(live, force=True)
         return "" if ok else "open_failed"
+
+    def drop_target(self, token):
+        """Bind a native drag to the selected conversation and physical window."""
+        with self._lock:
+            if not self._destination or self._native or not self._state["enabled"]:
+                return None
+            epoch, opened, app, owner, key, title, reader = self._destination
+            source = self._chats.sources.get(app)
+            if (epoch != self._open_epoch or opened != token or not source or source.identity != owner
+                    or source.selected != token or not all(owner) or not source.width
+                    or sum(item["title"] == title for item in source.entries()) != 1):
+                return None
+            pid, xid = owner
+            row = reader.selected_row(app, pid, key)
+            data = parse_row(app, row) if row and row.get("key") == key else None
+            if not data or data["title"] != title:
+                return None
+            live = self._windows.inspect()
+            if (live["active"] != app or live.get("active_id") != xid or identity(live, app) != owner
+                    or live.get("overlay") or live.get("blocking") or app in live.get("hidden", ())
+                    or app in live.get("fixed", ())):
+                return None
+            x, y, w, h = live["frames"][app]
+            if w < source.width + 160 or h < 270:
+                return None
+            # Stay inside the right-hand composer, clear of title and send buttons.
+            return dict(pid=pid, xid=xid, epoch=epoch, point=[x + (w + source.width) // 2, y + h - 86])
 
     def _conversation(self, payload):
         if not self._state["enabled"]:
@@ -753,7 +817,7 @@ class AggregateSession:
         """Uncover both native panes without ending the desktop transaction."""
         if app and app not in snapshot["available"]:
             return "window_unavailable"
-        if app and (snapshot.get("blocking") or snapshot.get("overlay")):
+        if app and (snapshot.get("blocking") or (snapshot.get("overlay") and not snapshot.get("article"))):
             return "focus_failed"
         previous = self._native, self._native_owner
         self._open_epoch += 1

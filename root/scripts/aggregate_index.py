@@ -41,6 +41,7 @@ class Source:
     expires: float = 0
     retry: float = 0
     last_fill: str = ""
+    interrupted_at: float = 0
     receipts: dict = field(default_factory=dict)
 
     def acknowledge(self, item):
@@ -238,6 +239,16 @@ class Source:
         return _coverage("reported", "exposed_set", count, total)
 
     def replace(self, app, scanned, fallback_frame, avatars):
+        # A transient remount can yield one empty or torn viewport. Keep
+        # the last paint briefly. Every activation still validates live rows.
+        if (self.rows and not scanned.get("rows") and self.page.get("handle")
+                and (not scanned.get("handle") or scanned["handle"] == self.page["handle"])
+                and (scanned["status"] == "timeout" or scanned.get("unstable"))):
+            now = time.monotonic()
+            self.interrupted_at = self.interrupted_at or now
+            if now - self.interrupted_at < 1.6:
+                return
+        self.interrupted_at = 0
         if self.page.get("handle") != scanned.get("handle"):
             self.receipts.clear()
             self.catalog.clear()

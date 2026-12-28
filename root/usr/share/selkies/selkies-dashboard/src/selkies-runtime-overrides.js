@@ -1883,7 +1883,7 @@
     var queue = pendingPassthroughEvents.slice();
     pendingPassthroughEvents = [];
     for (var i = 0; i < queue.length; i += 1) {
-      showBrowserNotificationForEvent(queue[i], true);
+      if (!window.selkiesAggregate?.isMutedEvent?.(queue[i])) showBrowserNotificationForEvent(queue[i], true);
     }
   }
 
@@ -2750,6 +2750,7 @@
       key: key || (currentItem && currentItem.key),
       id: safe.id || ts,
       ts: ts,
+      muted: safe.muted,
       app: app,
       title: title || (currentItem && currentItem.title) || "\u9875\u9762\u901a\u77e5",
       body: body || "",
@@ -2828,6 +2829,7 @@
       key: key,
       id: safe.id || ts,
       ts: ts,
+      muted: safe.muted,
       app: app,
       title: title || "\u9875\u9762\u901a\u77e5",
       body: body,
@@ -2859,6 +2861,7 @@
         key: eventKey,
         id: eventId,
         ts: parseTimestamp(event.ts) || Date.now(),
+        muted: window.selkiesAggregate?.enabled ? window.selkiesAggregate.isMutedEvent?.(event) : undefined,
         app: app,
         title: String(event.title || (app === "wechat" ? "\u5fae\u4fe1\u65b0\u6d88\u606f" : app === "qq" ? "QQ \u65b0\u6d88\u606f" : "\u9875\u9762\u901a\u77e5")),
         body: String(event.body || ""),
@@ -3111,6 +3114,8 @@
       ".selkies-notification-center-item{border:1px solid var(--axi-glass-edge-soft);border-radius:var(--axi-glass-radius-sm);background:var(--axi-glass-bg-soft);padding:9px 10px;display:flex;flex-direction:column;gap:5px}" +
       ".selkies-notification-center-row{display:flex;align-items:center;justify-content:space-between;gap:8px}" +
       ".selkies-notification-center-app{font-size:12px;font-weight:600;color:#bfdbfe;text-transform:uppercase}" +
+      ".selkies-notification-center-app[data-alert]::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff516d;margin-right:6px;vertical-align:1px}" +
+      ".selkies-notification-center-app[data-alert='quiet']::before{background:#a1a5ae}" +
       ".selkies-notification-center-time{font-size:12px;color:#b6c2d2;white-space:nowrap}" +
       ".selkies-notification-center-subject{font-size:13px;font-weight:600;color:#e2e8f0;line-height:1.45;overflow-wrap:anywhere}" +
       ".selkies-notification-center-body{font-size:13px;line-height:1.55;color:#cbd5e1;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}" +
@@ -3186,6 +3191,10 @@
     var app = document.createElement("div");
     app.className = "selkies-notification-center-app";
     app.textContent = notificationHistoryAppLabel(entry);
+    if ((entry.app === "wechat" || entry.app === "qq") && typeof entry.muted === "boolean") {
+      app.dataset.alert = entry.muted ? "quiet" : "normal";
+      if (entry.muted) app.textContent += " · 免打扰";
+    }
     var time = document.createElement("div");
     time.className = "selkies-notification-center-time";
     time.textContent = formatNotificationCenterTime(entry.ts);
@@ -3292,7 +3301,7 @@
         notificationCursor = eventId;
       }
       var app = String(event.app || "");
-      if (app === "wechat" || app === "qq") {
+      if ((app === "wechat" || app === "qq") && !window.selkiesAggregate?.isMutedEvent?.(event)) {
         setUnreadState(app, true, eventId);
         if (notificationPassthroughEnabled) {
           queuePassthroughNotification(event);
@@ -8143,14 +8152,17 @@
         settings: openAggregateTools,
         unreadChanged: syncUnreadDockState,
         acknowledge: function (app, through) { setUnreadState(app, false, through); },
-        before: function () {
+        before: function (action) {
           noteUiInteraction();
           clearPendingUnreadClearState();
           window.clearTimeout(aggregateUnreadTimer);
+          removeActivityTask("aggregate-mode");
+          if (action === "open") return;
           setBottomActionSplitOpen(false);
           renderDebugToolsSection();
         },
-        changed: function () {
+        changed: function (action) {
+          if (action === "open") return;
           if (window.selkiesAggregate.enabled) {
             // Keep the saved desktop preference intact, but don't let a
             // delayed PIN-session timer overwrite a live aggregate layout.

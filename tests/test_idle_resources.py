@@ -24,7 +24,7 @@ def sleep_server():
                if isinstance(n, ast.ClassDef) and n.name == "DataStreamingServer")
     names = {"_adaptive_sleep_step", "_enter_adaptive_sleep", "_leave_adaptive_sleep",
              "_has_sleepable_pipeline_state", "_stream_sleep_requested",
-             "_start_capture_for_display", "_start_pcmflux_pipeline"}
+             "_start_capture_for_display", "_start_pcmflux_pipeline", "_start_pcmflux_pipeline_locked"}
     cls.body = [n for n in cls.body if getattr(n, "name", "") in names]
     scope = dict(asyncio=asyncio, json=json, pathlib=pathlib, time=SimpleNamespace(monotonic=time.monotonic),
                  data_logger=logging.getLogger("idle-test"), PCMFLUX_AVAILABLE=True,
@@ -40,6 +40,7 @@ def sleep_server():
     server._adaptive_sleep_no_awake_since = 0
     server._adaptive_sleeping = False
     server._reconfigure_lock = asyncio.Lock()
+    server._pcmflux_lifecycle_lock = asyncio.Lock()
     server.display_clients = {"primary": {"video_active": True}}
     server.capture_instances = {"primary": {}}
     server.clients = {object()}

@@ -74,6 +74,18 @@ def map_rect(dock, surface, remote):
     return x0, y0, x1 - x0, y1 - y0
 
 
+TEXT_TYPES = ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain")
+OFFER_TYPES = ("text/uri-list", "image/png", *TEXT_TYPES)
+
+
+def choose_type(target, offered):
+    if not target:
+        return None
+    if target == "download":
+        return "text/uri-list" if "text/uri-list" in offered else None
+    return next((name for name in OFFER_TYPES if name in offered), None)
+
+
 def run(manager):
     rect = manager.geometry() or [0, 0, 1, 1]
     from Xlib import X, Xatom, display, protocol
@@ -86,7 +98,7 @@ def run(manager):
     atoms = {name: connection.intern_atom(name) for name in (
         "XdndAware", "XdndEnter", "XdndPosition", "XdndStatus", "XdndLeave",
         "XdndDrop", "XdndFinished", "XdndSelection", "XdndTypeList",
-        "XdndActionCopy", "XdndActionList", "text/uri-list", "AXI_XDND_PROBE_DATA", "INCR")}
+        "XdndActionCopy", "XdndActionList", *OFFER_TYPES, "AXI_XDND_PROBE_DATA", "INCR")}
     x, y, width, height = rect
     target = root.create_window(x, y, width, height, 0, 0, X.InputOnly,
                                 X.CopyFromParent, override_redirect=True)
@@ -121,7 +133,8 @@ def run(manager):
     deadline = 0
     release_grace = 0
     drag_lease = None
-    offered = False
+    offered = ()
+    route = mime = drop_point = drag_owner = None
 
     def emit(phase, **fields):
         manager.event(phase, **fields)
@@ -199,26 +212,33 @@ def run(manager):
                         if data[1] & 1:
                             prop = source.get_property(atoms["XdndTypeList"], Xatom.ATOM, 0, 256)
                             offers = list(prop.value) if prop and not prop.bytes_after else []
-                        offered = source_version >= 3 and atoms["text/uri-list"] in offers
+                        drag_owner = connection.get_selection_owner(atoms["XdndSelection"])
+                        offered = [n for n in OFFER_TYPES if source_version >= 3 and atoms[n] in offers]
+                        route = mime = None
                         accepted = False
                         deadline = time.monotonic() + 15
-                        emit("enter", uri_list=offered, version=source_version)
+                        emit("enter", uri_list="text/uri-list" in offered, version=source_version)
                     elif source and data[0] == source.id:
                         if kind == atoms["XdndPosition"]:
                             # Always ask for position updates; accept COPY only.
-                            valid = offered and accepts_copy(source, data[4], atoms)
+                            route = manager.destination(drag_lease, data[2] >> 16, data[2] & 0xffff)
+                            mime = choose_type(route, offered)
+                            valid = bool(mime and drag_owner and accepts_copy(source, data[4], atoms))
                             accepted = valid
                             send("XdndStatus", [target.id, 3 if valid else 2, 0, 0,
                                                 atoms["XdndActionCopy"] if valid else 0])
                             deadline = time.monotonic() + 15
-                            emit("position", accepted=valid)
+                            emit("position", accepted=valid, target=route)
                         elif kind == atoms["XdndLeave"]:
                             reset("leave")
                         elif kind == atoms["XdndDrop"]:
-                            if accepted:
+                            released = root.query_pointer()
+                            drop_point = released.root_x, released.root_y
+                            if (accepted and route == manager.destination(drag_lease, *drop_point)
+                                    and connection.get_selection_owner(atoms["XdndSelection"]) == drag_owner):
                                 awaiting_selection = True
                                 deadline = time.monotonic() + 3
-                                target.convert_selection(atoms["XdndSelection"], atoms["text/uri-list"],
+                                target.convert_selection(atoms["XdndSelection"], atoms[mime],
                                                          atoms["AXI_XDND_PROBE_DATA"], data[2])
                                 connection.flush()
                                 emit("drop")
@@ -227,19 +247,28 @@ def run(manager):
                                 reset("rejected")
                 elif event.type == X.SelectionNotify and awaiting_selection:
                     try:
-                        if event.property != atoms["AXI_XDND_PROBE_DATA"]:
+                        if (event.property != atoms["AXI_XDND_PROBE_DATA"] or event.target != atoms[mime]
+                                or event.selection != atoms["XdndSelection"]
+                                or route != manager.destination(drag_lease, *drop_point)):
                             raise ValueError("selection-conversion-failed")
-                        prop = target.get_property(event.property, X.AnyPropertyType, 0, 16385, delete=True)
-                        if (not prop or prop.property_type != atoms["text/uri-list"]
+                        limit = 49152 if mime == "image/png" else 16384
+                        prop = target.get_property(event.property, X.AnyPropertyType, 0, limit, delete=True)
+                        if (not prop or prop.property_type != atoms[mime]
                                 or prop.format != 8 or prop.bytes_after):
                             raise ValueError("unsupported-selection-transfer")
-                        files = local_files(bytes(prop.value))
-                        manager.submit(files, drag_lease)
+                        if route == "download":
+                            manager.submit(local_files(bytes(prop.value)), drag_lease)
+                        else:
+                            # Uncover the physical navigation list before the
+                            # worker attempts its guarded X11 hit test.
+                            target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
+                            connection.sync()
+                            manager.forward(drag_lease, route, mime, bytes(prop.value), drag_owner.id)
                         # Probe has consumed a COPY only; never signal a move.
                         send("XdndFinished", [target.id, 1, atoms["XdndActionCopy"], 0, 0])
                         reset("received")
                     except (ValueError, OSError, UnicodeError) as error:
-                        manager.phase, manager.error = "error", "文件来源不受支持、任务已满或会话已失效"
+                        manager.phase, manager.error = "error", "内容来源或格式不受支持、任务已满或会话已失效"
                         manager.error_id = str(time.monotonic_ns())
                         send("XdndFinished", [target.id, 0, 0, 0, 0])
                         reset("rejected")

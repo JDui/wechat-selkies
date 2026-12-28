@@ -16,7 +16,7 @@ const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><rect 
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <link rel="stylesheet" href="selkies-typography.css"><link rel="stylesheet" href="selkies-aggregate.css">
 <style>body{margin:0} #videoCanvas,#overlayInput{position:absolute;inset:0;width:100%;height:100%;
-box-sizing:border-box}#videoCanvas{background:#fafafa}#overlayInput{opacity:0}</style>
+box-sizing:border-box}#overlayInput{opacity:0}</style>
 <script src="selkies-aggregate.js"></script><script src="selkies-canvas-rendering.js"></script>
 <script src="selkies-runtime-overrides.js"></script><script src="selkies-dock-download.js"></script>
 </head><body><canvas id="videoCanvas" width="1280" height="720"></canvas><textarea id="overlayInput"></textarea><input id="keyboard-input-assist" hidden></body></html>`;
@@ -54,7 +54,7 @@ async function run() {
     let latest = 2;
     const events = [{ app: "wechat", id: 1 }, { app: "qq", id: 2 }];
     const commands = [];
-    let rejectOpen = false;
+    let rejectOpen = false, dock, dropState = {}, lag = 0;
     await page.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url()), file = url.pathname.slice(1);
       if (!file) return route.fulfill({ contentType: "text/html", body: html });
@@ -63,6 +63,10 @@ async function run() {
         body: fs.readFileSync(path.join(root, file)) });
       if (file.endsWith("icon.png")) return route.fulfill({ contentType: "image/svg+xml",
         body: icon.replace("COLOR", file.startsWith("qq") ? "#2462dc" : "#00ae68") });
+      if (file.endsWith("/dock-download/geometry")) {
+        dock = request.postDataJSON();
+        return route.fulfill({ json: { ok: true, ...dropState } });
+      }
       if (file.endsWith("/aggregate")) {
         const cmd = request.postDataJSON();
         commands.push(cmd);
@@ -70,6 +74,7 @@ async function run() {
           return route.fulfill({ json: { ok: false, error: "open_failed", aggregate: state } });
         }
         if (cmd.action === "open") {
+          if (lag) await new Promise(resolve => setTimeout(resolve, lag));
           const item = rows.find(row => row.id === cmd.id);
           item.unread = 0;
           state.active = item.app;
@@ -101,6 +106,11 @@ async function run() {
       if (process.env.AGGREGATE_SCREENSHOTS) {
         await page.waitForTimeout(480);
         await page.screenshot({ path: path.join(process.env.AGGREGATE_SCREENSHOTS, name + ".png") });
+        if (["forward", "bottom-drop", "expand-tab"].includes(name)) {
+          await page.screenshot({ path: path.join(process.env.AGGREGATE_SCREENSHOTS, name + "-detail.png"),
+            clip: name === "expand-tab" ? {x: 0, y: 0, width: 110, height: 132} :
+              {x: 0, y: name === "forward" ? 100 : 633, width: 300, height: name === "forward" ? 122 : 87} });
+        }
       }
     }
     const visible = selector => page.locator(selector).isVisible();
@@ -126,6 +136,57 @@ async function run() {
     assert(initial.lines && initial.aligned && initial.status > 100 && initial.left === 0);
     assert.equal(initial.frame, initial.railWidth);
     await screenshot("wide");
+    const refreshDock = async () => {
+      const pending = page.waitForResponse(response => response.url().endsWith("/dock-download/geometry"));
+      await page.evaluate(() => window.dispatchEvent(new Event("selkies-aggregate-geometry")));
+      await pending;
+      await page.waitForFunction(() => document.querySelector(".aggregate-utilities").dataset.download !== undefined);
+    };
+    await refreshDock();
+    const buttons = await page.locator(".aggregate-utilities :is(button,a):visible").evaluateAll(nodes =>
+      nodes.map(n => { const b = n.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }));
+    const hit = (box, [x, y]) => box && x >= box[0] && x < box[0]+box[2] && y >= box[1] && y < box[1]+box[3];
+    assert.equal(buttons.length, 5);
+    assert(buttons.every(point => hit(dock.rect, point)));
+    assert(dock.rect[3] <= 44 && dock.rect[1] > 600);
+    assert(!hit(dock.rect, [130, 145]) && !hit(dock.rect, [130, 710]));
+    const target = await page.locator(chat(1)).boundingBox();
+    assert.equal(dock.forward.rows.length, 0, "idle pages must not lease stale recipients");
+    const grid = await page.evaluate(() => [document.documentElement, document.body].map(
+      node => getComputedStyle(node).backgroundImage));
+    assert(grid.every(value => value.includes("linear-gradient")));
+    const badgeColors = await page.locator(".aggregate-unread:visible").evaluateAll(nodes =>
+      nodes.map(node => getComputedStyle(node).backgroundColor));
+    assert.equal(badgeColors.at(-1), "rgb(119, 123, 130)");
+    assert.equal(badgeColors[0], "rgb(216, 30, 71)");
+    assert.deepEqual(await page.evaluate(() => ["小满", "星图工作室", "QQ"].map(title =>
+      window.selkiesAggregate.isMutedEvent({ app: "qq", title }))), [true, false, false]);
+
+    // Simulate a physical drag on the real input layer. A change to the
+    // conversation order must wait until the receiver's release grace ends.
+    await page.mouse.move(756, 340);
+    await page.mouse.down();
+    dropState = { phase: "forward-target", target: "1" };
+    await page.mouse.move(target.x+26, target.y+24);
+    await page.waitForSelector(chat(1) + '[data-drop="1"]');
+    assert.equal(dock.forward.rows.find(row => hit(row, [target.x+22, target.y+22]))[4], "1");
+    assert(!dock.forward.rows.some(row => buttons.some(point => hit(row, point))));
+    const reordered = [rows[1], rows[0], ...rows.slice(2)];
+    await sync({ conversations: reordered });
+    assert.equal(await page.locator(".aggregate-chat").first().getAttribute("data-conversation"), "0");
+    await screenshot("forward");
+    dropState = { phase: "target" };
+    await page.mouse.move(...buttons[2]);
+    await page.waitForSelector('.aggregate-utilities[data-download="拖入以下载到本机"]');
+    assert(!await visible(chat(1) + '[data-drop="1"]'));
+    assert(!await visible("#selkies-dock-drop-label"));
+    await screenshot("bottom-drop");
+    dropState = {};
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector(".aggregate-chat").dataset.conversation === "1");
+    await sync({ conversations: rows });
+    await page.waitForFunction(() => !document.querySelector(".aggregate-chat").getAnimations().length);
+
     await sync({ inset: 200 / 1280 });
     const narrow = await layout();
     assert(narrow.padding >= 12 && narrow.lines && narrow.aligned);
@@ -163,6 +224,9 @@ async function run() {
     await next.click();
     await page.waitForSelector(chat(1) + '[aria-pressed="true"]');
     assert.equal(await page.getAttribute(action("qq"), "data-unread"), "0");
+    assert.equal(await page.getAttribute(action("qq"), "data-quiet"), "1");
+    assert.equal(await page.locator(action("qq")).evaluate(node => getComputedStyle(node, "::after").backgroundColor),
+      "rgb(133, 137, 144)");
     assert.equal(await page.getAttribute(action("wechat"), "data-unread"), "1");
     assert.equal(await page.getAttribute("#selkies-aggregate-frame > div", "data-app"), "qq");
     await next.click();
@@ -253,6 +317,30 @@ async function run() {
     });
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-selkies-pointer")), false);
 
+    lag = 105;
+    await page.evaluate(() => {
+      const frames = [];
+      window.switchTimings = new Promise(resolve => {
+        function observe(ts) {
+          frames.push(ts);
+          if (ts - frames[0] < 660) return requestAnimationFrame(observe);
+          const times = frames.slice(1).map((v, i) => v - frames[i]).sort((a, b) => a - b);
+          resolve({ samples: times.length, p95: times[Math.floor(times.length * .95)].toFixed(1),
+            max: times.at(-1).toFixed(1) });
+        }
+        requestAnimationFrame(observe);
+      });
+      for (const id of [1, 2, 3, 2]) document.querySelector('[data-conversation="' + id + '"]').click();
+    });
+    await page.waitForSelector('#selkies-aggregate-frame > div[data-cover][data-app="qq"]');
+    await page.waitForSelector('#selkies-aggregate-frame > div[data-cover][data-app="wechat"]');
+    await page.waitForFunction(() => !window.selkiesAggregate.busy);
+    assert.deepEqual(commands.slice(-2).map(c => c.id), ["1", "2"]);
+    assert(await visible(chat(2) + '[aria-pressed="true"]'));
+    await page.waitForFunction(() => !document.querySelector("#selkies-aggregate-frame > div").dataset.cover);
+    const timings = await page.evaluate(() => window.switchTimings);
+    console.log("Synthetic rapid-switch rAF intervals in ms", timings);
+    lag = 0;
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.click(chat(3));
     await page.waitForSelector(chat(3) + '[aria-pressed="true"]');
@@ -265,11 +353,17 @@ async function run() {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await sync({ inset: 88 / 1280, expanded: false });
     assert((await layout()).lines);
+    assert((await page.locator(action("expand")).boundingBox()).y >= 46);
     await screenshot("folded");
     await sync({ active: "other", inset: 0 });
     assert(!await visible("#selkies-aggregate-frame"));
     await page.setViewportSize({ width: 360, height: 640 });
     await sync({ active: "wechat", inset: 0, expanded: true });
+    assert((await page.locator(action("expand")).boundingBox()).y >= 46);
+    await refreshDock();
+    assert.equal(dock.rect, null);
+    assert.equal(dock.forward, undefined);
+    await screenshot("expand-tab");
     await page.click(action("expand"));
     assert(await visible(chat(1)));
     await screenshot("drawer");

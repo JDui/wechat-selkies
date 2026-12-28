@@ -13,6 +13,7 @@ import threading
 import time
 from xml.etree import ElementTree
 
+from aggregate_labels import muted_label
 from aggregate_windows import COUNT, MAIN_TITLES
 
 
@@ -560,6 +561,30 @@ class _Tree:
         return None
 
     @staticmethod
+    def _row_mute(attrs, icon=None):
+        # Only explicit state fields and status glyphs. A button offering
+        # "mute" or a chat preview mentioning the setting is not state.
+        for key, value in attrs.items():
+            field = key.lower().replace("_", "-").removeprefix("data-").removeprefix("aria-")
+            if field in {"muted", "mute", "is-muted", "ismuted", "is-mute", "dnd",
+                         "do-not-disturb", "no-disturb", "notifications-muted", "silent"}:
+                flag = str(value).lower()
+                if flag in {"1", "0", "true", "false"}:
+                    return flag in {"1", "true"}
+        tokens = attrs.get("class", "").lower().replace("_", "-").split()
+        if any(t in {"unmuted", "is-unmuted", "notifications-on"} or t.endswith("--unmuted")
+               for t in tokens):
+            return False
+        if any(t in {"muted", "is-muted", "is-mute", "no-disturb", "do-not-disturb", "dnd",
+                     "notifications-off", "icon-mute", "icon-muted", "mute-icon", "icon-not-disturb",
+                     "icon-no-disturb", "icon-dnd", "bell-off", "icon-bell-off"}
+               or t.endswith(("--muted", "--mute", "--no-disturb", "--dnd")) for t in tokens):
+            return True
+        if icon is not None and muted_label(icon or attrs.get("aria-label") or attrs.get("title")):
+            return True
+        return None
+
+    @staticmethod
     def _row_avatar(attrs):
         return bool(re.search(r"(?:^|[\s_-])(?:avatar|user-head|contact-head)(?:$|[\s_-])",
                               _identifier(attrs)))
@@ -589,6 +614,9 @@ class _Tree:
                "selected": bool(flags & _SELECTED), "rect": self.rect(path)}
         children = self.children(path, 32)
         attrs = self.attrs(path)
+        muted = self._row_mute(attrs)
+        if muted is not None:
+            row["muted"] = muted
         pinned = self._row_pin(attrs)
         if pinned is not None:
             row["pinned"] = pinned
@@ -628,6 +656,8 @@ class _Tree:
                         image = self.rect(child)
                         if image and 24 <= min(image[2:]) and abs(image[2] - image[3]) <= 3:
                             row["avatar_rect"] = image
+                elif self._row_mute(meta, name) is not None and (not name or name != first):
+                    row.setdefault("muted", self._row_mute(meta, name))
                 elif "pinned" not in row:
                     pin = self._row_pin(meta, name)
                     if pin is not None:
@@ -647,6 +677,10 @@ class _Tree:
                         image = self.rect(child)
                         if image and 24 <= min(image[2:]) and abs(image[2] - image[3]) <= 3:
                             row["avatar_rect"] = image
+                if not avatar and not content:
+                    quiet = self._row_mute(meta)
+                    if quiet is not None:
+                        row.setdefault("muted", quiet)
                 descendants = self.children(child, 32)
                 if descendants:
                     todo.extend((p, depth + 1, avatar, content, info) for p in reversed(descendants))
@@ -665,6 +699,8 @@ class _Tree:
                 continue
             if info and not content:
                 row.setdefault("qq_header", []).append(value)
+            if muted_label(value) and content:
+                row["preview"] = value
             if self._row_pin({}, value):
                 # Text can also literally be "置顶". A semantic preview
                 # must remain a preview even when its value looks like a pin.
@@ -739,15 +775,25 @@ class _Tree:
             if child == frame or self.role(child) != "frame":
                 continue
             bounds = self.rect(child)
-            if not bounds or not self.state(child) & _SHOWING:
+            flags = self.state(child)
+            if not bounds or not flags & _SHOWING or flags & _DEFUNCT:
                 continue
             left, top, width, height = bounds
             if (abs(left - edge) <= 12 and abs(left + width - x - w) <= 12
                     and abs(top - y) <= 60 and abs(top + height - y - h) <= 12):
                 matches.append(child)
+        if len(matches) > 1:
+            # Qt can leave an inactive web frame mapped behind the conversation.
+            matches = [p for p in matches if self.state(p) & ((1 << 1) | (1 << 12))]
         if len(matches) == 1 and not self.partial:
             return self.label(matches[0]) or None
         return None
+
+    @staticmethod
+    def _pane_titles(title):
+        # The embedded group header may append a member count. If both
+        # spellings exist as real names the caller must reject the ambiguity.
+        return {title, re.sub(r"\s*[(（]\s*\d{1,6}\s*[)）]$", "", title).strip()} - {""}
 
     def wechat_confirm(self, listing, frame, target):
         title = self.wechat_pane(listing, frame)
@@ -756,11 +802,12 @@ class _Tree:
         # Recheck uniqueness against current rows rather than the browser's
         # last snapshot. Never use titles to *address* a row.
         matches = []
+        titles = self._pane_titles(title)
         for item in self.items("wechat", listing):
             label = self.label(item)
             if not label:
                 return False
-            if label.splitlines()[0] == title:
+            if label.splitlines()[0].strip() in titles:
                 matches.append(item)
         return not self.partial and matches == [target]
 
@@ -781,10 +828,14 @@ def _click(pid, point, recheck):
         prop = win.get_full_property(conn.intern_atom(atom), X.AnyPropertyType)
         return int(prop.value[0]) if prop and len(prop.value) else 0
 
+    active = 0
+
     def hit():
-        active = value(root, "_NET_ACTIVE_WINDOW")
-        if not active:
+        nonlocal active
+        current_id = value(root, "_NET_ACTIVE_WINDOW")
+        if not current_id or (active and current_id != active):
             return False
+        active = current_id
         win = conn.create_resource_object("window", active)
         if value(win, "_NET_WM_PID") != pid:
             return False
@@ -801,14 +852,17 @@ def _click(pid, point, recheck):
         return False
 
     try:
+        # Do the expensive live accessibility hit test *before* warping.
+        # Never park the physical pointer over a row during a D-Bus round trip.
+        if root.query_pointer().mask & blocked or not hit() or not recheck():
+            return False
         initial = root.query_pointer()
-        if initial.mask & blocked or not hit():
+        if initial.mask & blocked:
             return False
         xtest.fake_input(conn, X.MotionNotify, root=root, x=x, y=y)
-        conn.sync()
         released = False
         try:
-            if not recheck() or not hit():
+            if not hit():
                 return False
             now = root.query_pointer()
             if now.mask & blocked or (now.root_x, now.root_y) != point:
@@ -920,12 +974,18 @@ class AccessibleChats:
         self._pages = {}
         self._cursors = {}
         self._lock = threading.Lock()
+        self._activation_lock = threading.Lock()
+        self._connection_lock = threading.Lock()
 
     def _tree(self, seconds):
         if os.environ.get("SELKIES_AGGREGATE_ACCESSIBILITY", "true").lower() in {"0", "no", "off", "false"}:
             return None
         from gi.repository import Gio, GLib
         deadline = time.monotonic() + seconds
+        with self._connection_lock:
+            return self._connect(Gio, GLib, deadline)
+
+    def _connect(self, Gio, GLib, deadline):
         if self._bus is None or self._bus.is_closed():
             self._lists.clear()
             self._pages.clear()
@@ -1031,7 +1091,9 @@ class AccessibleChats:
                 # their short per-call deadline and never retry an action.
                 tree.call_limit_ms = 800 if paging else 1200
                 tree.read_decorations = not paging
-                old = self._lists.pop(app, None)
+                # Publish only complete immutable path maps. Interactive reads
+                # can still revalidate the previous map on a separate _Tree.
+                old = self._lists.get(app)
                 listing = None
                 if old and tree.pid(old[0]) == pid:
                     tree.name = old[0]
@@ -1140,7 +1202,8 @@ class AccessibleChats:
                 if not paging and app == "wechat" and rows and not any(row["selected"] for row in rows):
                     title = tree.wechat_pane(listing, frame)
                     if title and all(row["label"] for row in rows):
-                        matched = [row for row in rows if row["label"].splitlines()[0] == title]
+                        titles = tree._pane_titles(title)
+                        matched = [row for row in rows if row["label"].splitlines()[0].strip() in titles]
                         if len(matched) == 1:
                             matched[0]["selected"] = True
                 result["status"] = "partial" if tree.partial else ("ready" if rows else "empty")
@@ -1322,8 +1385,26 @@ class AccessibleChats:
             except Exception:
                 return False
 
+    def selected_row(self, app, pid, key):
+        """Live confirmation for a pending native drop. Never generate input."""
+        with self._activation_lock:
+            tree = self._tree(.45)
+            cached = self._lists.get(app)
+            if not tree or not cached or tree.pid(cached[0]) != pid:
+                return None
+            tree.name, listing, frame, paths = cached[:4]
+            item = paths.get(key)
+            if (not item or not tree.is_list(app, listing, tree.role(listing), frame)
+                    or not tree.belongs(item, listing)):
+                return None
+            if tree.selected(listing, item) or (app == "wechat" and tree.wechat_confirm(listing, frame, item)):
+                return tree.row(app, item)
+        return None
+
     def activate(self, app, pid, key, guard):
-        with self._lock:
+        # GDBusConnection permits concurrent calls. Renderer enumeration,
+        # thumbnails and paging must not queue a visible click behind a scan.
+        with self._activation_lock:
             try:
                 tree = self._tree(1.5)
                 cached = self._lists.get(app)
@@ -1331,11 +1412,10 @@ class AccessibleChats:
                     return False
                 tree.name, listing, frame, paths, table_cells, paged = cached
                 item = paths.get(key)
-                if not item or not tree.is_list(app, listing, tree.role(listing), frame):
-                    return False
+                tree.read_decorations = False
 
-                def validated():
-                    if not tree.belongs(item, listing):
+                def validated(confirm=False):
+                    if not item or not tree.belongs(item, listing):
                         return None
                     role = tree.role(item)
                     cell = role == "table cell" and item in table_cells
@@ -1343,9 +1423,36 @@ class AccessibleChats:
                             role in _QQ_ROWS and tree.qq_row(item)):
                         return None
                     row = tree.row(app, item)
-                    return row if row and guard(row) else None
+                    check = getattr(guard, "confirm", guard) if confirm else guard
+                    return row if row and check(row) else None
 
-                row = validated()
+                row = validated() if item and tree.is_list(app, listing, tree.role(listing), frame) else None
+                if not row and not paged and app == "wechat" and hasattr(guard, "recover"):
+                    # A WeChat web page can replace the Qt list and its paths.
+                    # Rebind once, on the same bus owner, before any input.
+                    fresh = self._tree(.55)
+                    if not fresh or fresh.pid(cached[0]) != pid:
+                        return False
+                    fresh.read_decorations = False
+                    fresh.name = cached[0]
+                    listing, frame = fresh.locate(app)
+                    if not listing or not frame or fresh.name != cached[0]:
+                        return False
+                    candidates = {}
+                    for path in fresh.items(app, listing):
+                        if len(candidates) >= 48:
+                            return False
+                        candidate = fresh.row(app, path)
+                        if not candidate or candidate["key"] in candidates:
+                            return False
+                        candidates[candidate["key"]] = (path, candidate)
+                    if fresh.partial:
+                        return False
+                    chosen = guard.recover([r for _, r in candidates.values()])
+                    if chosen not in candidates:
+                        return False
+                    tree, item, table_cells = fresh, candidates[chosen][0], set()
+                    row = validated()
                 if not row:
                     return False
                 # Some virtual Qt models retain selection on the same slot
@@ -1393,11 +1500,11 @@ class AccessibleChats:
                 check_pane = time.monotonic() + .065 if app == "wechat" else until
                 while time.monotonic() < until:
                     try:
-                        if tree.selected(listing, item) and validated():
+                        if tree.selected(listing, item) and validated(confirm=True):
                             return True
                         if app == "wechat" and time.monotonic() >= check_pane:
                             check_pane = time.monotonic() + .18
-                            if tree.wechat_confirm(listing, frame, item) and validated():
+                            if tree.wechat_confirm(listing, frame, item) and validated(confirm=True):
                                 return True
                     except TimeoutError:
                         pass
