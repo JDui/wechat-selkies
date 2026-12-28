@@ -208,6 +208,57 @@ jobs:
             echo "QQ recovered once after termination."
           fi
           echo "Desktop, WeChat, QQ, HTTPS, PIN and aggregate assets passed."
+      - name: Verify a cold start with no network or existing profile
+        if: github.event_name == 'push' && !inputs.digest
+        run: |
+          set -euo pipefail
+          export PASSWORD
+          PASSWORD=$(openssl rand -hex 12)
+          echo "::add-mask::$PASSWORD"
+          docker rm -fv desktop
+          docker run -d --network=none --name desktop --shm-size=2g -e PASSWORD \
+            -e AUTO_START_WECHAT=true -e AUTO_START_QQ=true desktop-ci:local
+          for attempt in {1..40}; do
+            if docker exec desktop /scripts/healthcheck.sh >/dev/null 2>&1 &&
+               docker exec desktop curl -kfs --max-time 3 https://127.0.0.1:3001/ > "$RUNNER_TEMP/offline.html" &&
+               grep -q pinForm "$RUNNER_TEMP/offline.html"; then
+              echo "Offline profile started with WeChat, QQ and the PIN page."
+              docker rm -fv desktop
+              exit 0
+            fi
+            sleep 3
+          done
+          docker exec desktop /scripts/healthcheck.sh
+          exit 1
+      - name: Check native idle wake, first input, clipboard and frame acknowledgements
+        if: github.event_name == 'push' && !inputs.digest && runner.arch == 'X64'
+        env:
+          SELKIES_TEST_IMAGE: desktop-ci:local
+        run: |
+          docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace \
+            --entrypoint /bin/bash "$SELKIES_TEST_IMAGE" -ec '
+              export PYTHONDONTWRITEBYTECODE=1 DISPLAY=:96 AXI_IDLE_NATIVE=1
+              Xvfb "$DISPLAY" -screen 0 1280x800x24 -ac -nolisten tcp &
+              sleep 1
+              python3 -m unittest discover -s tests -p test_idle_resources.py -v
+            '
+          python3 -m unittest discover -s tests -p test_ime_first_character.py -v
+          python3 -m unittest discover -s tests -p test_xtest_container_probe.py -v
+      - name: Exercise real file dragging with a disposable Thunar test fixture
+        if: github.event_name == 'push' && !inputs.digest && runner.arch == 'X64'
+        run: |
+          docker build --builder default -t desktop-ci:drag - <<'EOF_IMAGE'
+          FROM desktop-ci:local
+          RUN apt-get -qq update -o Acquire::Retries=3 && \
+              DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends thunar >/dev/null
+          EOF_IMAGE
+          docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace \
+            -e PYTHONDONTWRITEBYTECODE=1 -e AXI_NATIVE_XDND_TEST=1 -e AXI_PRODUCTION_XDND=1 \
+            --entrypoint /bin/bash desktop-ci:drag -ec '
+              export HOME=/tmp/qa-home XDG_RUNTIME_DIR=/tmp/qa-runtime
+              mkdir -m 700 -p "$HOME" "$XDG_RUNTIME_DIR"
+              python3 -m unittest discover -s tests -p test_xdnd_download_probe.py -v
+            '
       - name: Diagnose startup failures
         if: failure()
         run: |
