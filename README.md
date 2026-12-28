@@ -4,7 +4,7 @@
 
 当前维护分支：`AXiVer`。此前的 Intel 版本保存在 `_intel`，更早的备份保存在 `_AMDGPU`。
 
-本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `3.0.0`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
+本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `3.0.1`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
 ## 界面截图
 
@@ -93,6 +93,12 @@
 镜像默认启用 Linux AT-SPI 无障碍支持。设 `SELKIES_AGGREGATE_ACCESSIBILITY=false` 后重建容器可关闭新增支持，自动会话同步也将不可用。只在聚合期间扫描会话列表，索引保存在内存中，返回桌面即清空。连接同一桌面的浏览器会共享该列表。未验证真实登录后的覆盖范围。详见[会话覆盖与原生列表兜底](docs/features/aggregate-coverage.md)和[首版性能与兼容性记录](docs/features/aggregate-mode-validation.md)。
 
 ## 近期更新
+
+### 3.0.1
+
+- 修复 QQ 自启动后被误判为离线、看门狗反复拉起的问题。健康检查同时识别安装路径与快捷入口，排除渲染等子进程。
+- 桌面与看门狗并发启动同一应用时只启动一次。若此前为规避此问题设置了 `WATCHDOG_RESTART_QQ=false`，升级后可改回 `true`。
+- 为 QQ 显式安装 `libsecret-1-0`。
 
 ### 3.0.0
 
@@ -198,12 +204,21 @@
 
 ## 快速开始
 
+### 拉取发布镜像
+
+Linux AMD64 和 ARM64 共用以下标签，Docker 会自动选择对应架构。下方启动示例使用本地短名。
+
+```bash
+docker pull ghcr.io/jdui/wechat-selkies:3.0.1
+docker tag ghcr.io/jdui/wechat-selkies:3.0.1 wechat-selkies:3.0.1
+```
+
 ### 构建 AMD 镜像
 
 以下命令在仓库目录中构建当前源码。若已有离线包，可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
 
 ```bash
-docker build -t wechat-selkies:3.0.0 .
+docker build -t wechat-selkies:3.0.1 .
 ```
 
 启动：
@@ -218,7 +233,7 @@ docker run -d \
   -e PASSWORD=1234 \
   --shm-size=1g \
   --restart unless-stopped \
-  wechat-selkies:3.0.0
+  wechat-selkies:3.0.1
 ```
 
 访问：
@@ -241,7 +256,7 @@ docker compose up -d --build
 ```yaml
 services:
   wechat-selkies:
-    image: wechat-selkies:3.0.0
+    image: wechat-selkies:3.0.1
     container_name: wechat-selkies
     init: true
     ports:
@@ -412,7 +427,7 @@ docker run -d \
   -v ./config:/config \
   --entrypoint python3 \
   --restart unless-stopped \
-  wechat-selkies:3.0.0 \
+  wechat-selkies:3.0.1 \
   -u /scripts/lan_discovery_service.py
 ```
 
@@ -475,14 +490,14 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:3.0.0 .
+docker build -t wechat-selkies:3.0.1 .
 ```
 
 构建依赖两个构建参数，普通 `docker build` 已内置默认值，用 BuildKit / buildx 时会自动注入真实平台：
 
 - `TARGETPLATFORM` / `BUILDPLATFORM` 由 BuildKit 注入。未指定目标平台时按基础镜像架构选择微信和 QQ 安装包。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.0.0 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.0.1 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 默认构建从腾讯获取 QQ 3.2.36 的临时下载链接，按架构校验 SHA-256。若构建网络无法访问腾讯服务，可用 `QQ_LOCAL_URL` 指向已自行校验的同架构安装包。示例使用本地 HTTP 服务。
 
@@ -495,13 +510,13 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.0.0 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.0.1 .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-3.0.0-amd.tar wechat-selkies:3.0.0
+docker save -o wechat-selkies-3.0.1-amd.tar wechat-selkies:3.0.1
 ```
 
 仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ 和字体安装脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。

@@ -44,7 +44,7 @@ RUN apt-get update -o Acquire::Retries=5 && \
     libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libpangocairo-1.0-0 libstdc++6 libx11-6 \
     libxcomposite1 libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 \
     libxss1 libxtst6 libatomic1 libxcomposite1 libxrender1 libxrandr2 libxkbcommon-x11-0 \
-    libfontconfig1 libdbus-1-3 libnss3 libx11-xcb1 python3-tk stalonetray xprintidle xdotool \
+    libfontconfig1 libdbus-1-3 libsecret-1-0 libnss3 libx11-xcb1 python3-tk stalonetray xprintidle xdotool \
     pulseaudio pulseaudio-utils alsa-utils
 
 RUN pip install --no-cache-dir python-xlib pulsectl "zeroconf>=0.132,<1"
@@ -280,7 +280,7 @@ RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
     PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
     rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
 
-LABEL org.opencontainers.image.version="3.0.0"
+LABEL org.opencontainers.image.version="3.0.1"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple

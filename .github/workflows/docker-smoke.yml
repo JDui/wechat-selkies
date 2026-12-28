@@ -1,6 +1,17 @@
 name: Published Docker image smoke test
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      digest:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -34,14 +45,16 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && !inputs.digest
         with:
           persist-credentials: false
-      - name: Test the current scripts on push or the original image on manual runs
+      - name: Check desktop startup, PIN, client processes and watchdog recovery
         shell: bash
         env:
           TAG: ${{ inputs.tag || 'latest' }}
-          WATCHDOG_RESTART_QQ: ${{ github.event_name == 'push' || inputs.qq_watchdog }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+          EXPECTED_REVISION: ${{ inputs.revision }}
+          WATCHDOG_RESTART_QQ: ${{ inputs.digest != '' || github.event_name == 'push' || inputs.qq_watchdog }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$ ]]
@@ -49,7 +62,14 @@ jobs:
           docker pull "$image"
           docker image inspect --format '{{.Architecture}} {{.RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
           mounts=()
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ -n "$EXPECTED_DIGEST" ]]; then
+            ref="ghcr.io/${GITHUB_REPOSITORY,,}@$EXPECTED_DIGEST"
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -Fx "$ref"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$EXPECTED_REVISION"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$TAG"
+            image="$ref"
+            echo "Checking the published image without local script mounts"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             echo "Testing the branch watchdog scripts on the published base image"
             for script in healthcheck.sh process-watchdog.sh run-desktop-app.sh cpu-diagnostics.sh qq/qq-{healthcheck,processes,restart,launch}.sh; do
               chmod +x "root/scripts/$script"
@@ -75,6 +95,20 @@ jobs:
           curl -kfsS --max-time 10 -X POST -H "X-PIN: $PASSWORD" -c cookies "$base/auth/pin" | jq -e '.ok == true'
           curl -kfsS --max-time 10 -b cookies "$base/" -o index.html
           grep -F 'src/selkies-aggregate.js' index.html
+          if [[ -n "$EXPECTED_DIGEST" ]]; then
+            grep -F "src/selkies-aggregate.js?v=$TAG" index.html
+            docker exec desktop sh -ec '
+              test -z "$(dpkg --audit)"
+              test -x /usr/local/bin/selkies-upload-sidecar
+              test -s /usr/local/lib/libselkies_upload_sidecar.so
+              test -s /defaults/desktop-grid.xbm
+              test -r /scripts/qq/qq-processes.sh
+              command -v xsetroot
+              cd /scripts
+              python3 -B -c "import aggregate_session, aggregate_forward, xdnd_receiver, container_download"
+              /lsiopy/bin/python3 -c "from importlib.metadata import version; assert version(\"pixelflux\") == \"2.2.3\""
+            '
+          fi
           for ext in js css; do
             curl -kfsS --max-time 10 -b cookies "$base/src/selkies-aggregate.$ext" -o "aggregate.$ext"
             test -s "aggregate.$ext"
@@ -90,7 +124,7 @@ jobs:
             echo "::warning::Native QQ health probe failed with QQ processes present."
             [[ "$WATCHDOG_RESTART_QQ" == false ]]
           fi
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$WATCHDOG_RESTART_QQ" == true ]] && docker exec desktop test -r /scripts/qq/qq-processes.sh; then
             # Check recovery in this disposable, logged-out desktop only.
             docker exec desktop bash -ec 'source /scripts/qq/qq-processes.sh; pid=$(qq_main_pids); [[ "$pid" =~ ^[0-9]+$ ]]; kill -TERM "$pid"'
             for attempt in {1..18}; do
@@ -98,8 +132,10 @@ jobs:
               if docker exec desktop /scripts/qq/qq-healthcheck.sh &&
                  docker exec desktop sh -c 'test "$(grep -c "qq-client] STARTED" /config/logs/qq-client.log)" = 2'; then break; fi
             done
-            sleep 10
+            sleep 18
             docker exec desktop /scripts/healthcheck.sh
+            docker exec desktop /scripts/qq/qq-healthcheck.sh
+            docker exec desktop bash -ec 'source /scripts/qq/qq-processes.sh; [[ "$(qq_main_pids)" =~ ^[0-9]+$ ]]'
             docker exec desktop sh -c 'test "$(grep -c "qq-client] STARTED" /config/logs/qq-client.log)" = 2'
             echo "QQ recovered once after termination."
           fi
