@@ -197,6 +197,19 @@ class FocusAndCacheTests(unittest.TestCase):
             tree.focus_composer(app, "nav", "frame", lambda: True)
             tree.call.assert_called_once_with("editor", _COMPONENT, "GrabFocus")
 
+    def test_qq_embedded_editor_ignores_a_separate_dialog(self):
+        tree = _Tree(None, None, None, None)
+        roles = {"frame": "frame", "page": "embedded", "popup": "dialog", "edit": "text"}
+        tree.role = roles.__getitem__
+        tree.state = lambda p: _SHOWING | (1 << 7)
+        tree.rect = lambda p: {"frame": (0, 0, 1000, 800), "nav": (60, 0, 220, 800),
+                               "page": (280, 20, 720, 780)}.get(p, (300, 622, 670, 150))
+        tree.children = lambda p, limit: {"frame": ["nav", "page", "popup"], "page": ["edit"]}[p]
+        tree.belongs = Mock(return_value=True)
+        tree.call = Mock()
+        tree.focus_composer("qq", "nav", "frame", lambda: True)
+        tree.call.assert_called_once_with("edit", _COMPONENT, "GrabFocus")
+
     def test_stable_images_back_off_and_encoded_tier_is_bounded(self):
         cache = AvatarCache()
         for n in range(5):

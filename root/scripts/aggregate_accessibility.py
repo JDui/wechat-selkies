@@ -830,7 +830,7 @@ class _Tree:
                         and width >= (x + w - edge) * .35 and height >= 16
                         and top >= y + h * .45 and y + h * .73 <= top + height <= y + h + 8):
                     editors.append((path, bounds))
-            elif role in _BRANCHES and depth < 12:
+            elif depth < 12 and (role in _BRANCHES or (app == "qq" and role == "embedded")):
                 if path != (pane or frame) and role in {"window", "frame", "dialog"}:
                     continue
                 if depth and (box := self.rect(path)):

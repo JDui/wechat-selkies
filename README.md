@@ -4,7 +4,7 @@
 
 当前维护分支：`AXiVer`。此前的 Intel 版本保存在 `_intel`，更早的备份保存在 `_AMDGPU`。
 
-本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `3.0.1`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
+本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。当前源码为 `3.1.0` 开发版，拉取示例仍使用已发布的 `3.0.1`。硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
 ## 界面截图
 
@@ -101,7 +101,7 @@
 - 新网页和服务端协商增量同步。版本不匹配、断线或记录过期时自动回到快照。通知唤醒和定时复查共用一次扫描，稳定头像降低采样频率。
 - 在「妙妙小工具 → 界面与操作」查看挂载行数、切换与同步 P95、最近一次扫描耗时和增量更新次数。P95 取本页最近至多 80 次操作，切换统计从选择到确认，同步统计网页处理时间，均不包含串流画面到达。详细数据可在浏览器控制台调用 `window.selkiesAggregate.metrics()`。
 
-下方拉取示例仍使用已发布的 3.0.1。验证当前源码可运行 `python3 -m unittest discover -s tests -p 'test_aggregate*.py'`，安装 Playwright 和 Chromium 后运行 `node tests/aggregate_browser_probe.js`。设置 `AGGREGATE_BENCHMARK=1` 运行离线性能对比，`AGGREGATE_SOURCE_DIR` 可指向另一版本的 `selkies-dashboard/src` 目录。测试不接入真实会话。
+验证当前源码可运行 `python3 -m unittest discover -s tests -p 'test_aggregate*.py'`，安装 Playwright 和 Chromium 后运行 `node tests/aggregate_browser_probe.js`。设置 `AGGREGATE_BENCHMARK=1` 运行离线性能对比，`AGGREGATE_SOURCE_DIR` 可指向另一版本的 `selkies-dashboard/src` 目录。测试不接入真实会话。
 
 ### 3.0.1
 
@@ -225,10 +225,10 @@ docker tag ghcr.io/jdui/wechat-selkies:3.0.1 wechat-selkies:3.0.1
 
 ### 构建 AMD 镜像
 
-以下命令在仓库目录中构建当前源码。若已有离线包，可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
+以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.0-dev`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
 
 ```bash
-docker build -t wechat-selkies:3.0.1 .
+docker build -t wechat-selkies:3.1.0-dev .
 ```
 
 启动：
@@ -500,14 +500,14 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:3.0.1 .
+docker build -t wechat-selkies:3.1.0-dev .
 ```
 
 构建依赖两个构建参数，普通 `docker build` 已内置默认值，用 BuildKit / buildx 时会自动注入真实平台：
 
 - `TARGETPLATFORM` / `BUILDPLATFORM` 由 BuildKit 注入。未指定目标平台时按基础镜像架构选择微信和 QQ 安装包。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.0.1 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.0-dev .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 默认构建从腾讯获取 QQ 3.2.36 的临时下载链接，按架构校验 SHA-256。若构建网络无法访问腾讯服务，可用 `QQ_LOCAL_URL` 指向已自行校验的同架构安装包。示例使用本地 HTTP 服务。
 
@@ -520,13 +520,13 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.0.1 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.0-dev .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-3.0.1-amd.tar wechat-selkies:3.0.1
+docker save -o wechat-selkies-3.1.0-dev-amd.tar wechat-selkies:3.1.0-dev
 ```
 
 仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ 和字体安装脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
