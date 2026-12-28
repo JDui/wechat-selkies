@@ -14,16 +14,15 @@ FROM ghcr.io/linuxserver/baseimage-selkies:ubuntunoble AS app-base
 LABEL org.opencontainers.image.title="WeChat Selkies"
 LABEL org.opencontainers.image.description="WeChat Linux client in browser via Selkies WebRTC"
 LABEL org.opencontainers.image.authors="nickrunning"
-LABEL org.opencontainers.image.source="https://github.com/nickrunning/wechat-selkies"
-LABEL org.opencontainers.image.documentation="https://github.com/nickrunning/wechat-selkies#readme"
+LABEL org.opencontainers.image.source="https://github.com/JDui/wechat-selkies"
+LABEL org.opencontainers.image.documentation="https://github.com/JDui/wechat-selkies#readme"
 LABEL org.opencontainers.image.vendor="WeChat Selkies Project"
 LABEL org.opencontainers.image.licenses="GPL-3.0-only"
 
 # Build arguments for multi-arch support.
-# BuildKit injects TARGETPLATFORM/BUILDPLATFORM automatically; the defaults keep plain
-# `docker build` (legacy builder) working, where those args would otherwise be empty.
-ARG TARGETPLATFORM=linux/amd64
-ARG BUILDPLATFORM=linux/amd64
+# Inherit BuildKit's automatic arguments. Use the image architecture on legacy builders.
+ARG TARGETPLATFORM
+ARG BUILDPLATFORM
 # Optional mirror for the QQ .deb.  The official CDN regularly returns 403 for automated
 # downloads, so any reachable URL (internal mirror, host share, object storage) can be used.
 ARG QQ_LOCAL_URL=""
@@ -52,7 +51,7 @@ RUN apt-get update -o Acquire::Retries=5 && \
 RUN pip install --no-cache-dir python-xlib pulsectl "zeroconf>=0.132,<1"
 
 # Install WeChat based on target architecture (resolve latest URL/version from official Linux WeChat page)
-RUN case "$TARGETPLATFORM" in \
+RUN case "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" in \
     "linux/amd64") \
         WECHAT_ARCH_KEY="WeChatLinux_x86_64.deb"; \
         WECHAT_FALLBACK_URL="https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb"; \
@@ -80,7 +79,7 @@ RUN case "$TARGETPLATFORM" in \
     echo "WeChat installation completed for $WECHAT_ARCH (installed version: ${INSTALLED_WECHAT_VERSION})"
 
 # Install QQ based on target architecture (resolve latest URL from official Linux QQ config)
-RUN case "$TARGETPLATFORM" in \
+RUN case "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" in \
     "linux/amd64") \
         QQ_ARCH_KEY="x64DownloadUrl"; \
         QQ_FALLBACK_URL="https://dldir1v6.qq.com/qqfile/qq/QQNT/Linux/QQ_3.2.22_251203_amd64_01.deb"; \
@@ -271,7 +270,7 @@ RUN cp /usr/share/icons/hicolor/512x512/apps/qq.png /usr/share/selkies/www/icon.
 
 # AMD runtime overlay, also usable on the existing application image.
 FROM ${RUNTIME_BASE} AS runtime
-ARG TARGETPLATFORM=linux/amd64
+ARG TARGETPLATFORM
 ENV DRI_NODE="auto"
 ENV LIBVA_DRIVER_NAME="radeonsi"
 ENV SELKIES_ENCODER="x264enc,h265enc,av1enc"
@@ -288,7 +287,7 @@ RUN apt-get update -o Acquire::Retries=5 && \
     apt-get install -y --no-install-recommends \
       x11-xserver-utils at-spi2-core python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus-daemon \
       fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji && \
-    if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
+    if [ "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" = "linux/amd64" ]; then \
       apt-get install -y --no-install-recommends \
         mesa-va-drivers libdrm-amdgpu1 vainfo; \
     fi && \
@@ -301,7 +300,7 @@ RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
     PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
     rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
 
-LABEL org.opencontainers.image.version="2.12.5"
+LABEL org.opencontainers.image.version="3.0.0"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple

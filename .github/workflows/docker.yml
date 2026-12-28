@@ -3,16 +3,22 @@ name: Build and Publish Docker Image
 on:
   workflow_dispatch:
   push:
+    # One release cut on AXiVer. Ordinary branch pushes cannot publish.
+    branches: [AXiVer]
+    paths: [".github/workflows/docker.yml"]
     tags:
       - 'v*'
 
 env:
   REGISTRY: ghcr.io
   DOCKERHUB_REGISTRY: docker.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build-and-publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref_type == 'tag' ||
+      (github.ref == 'refs/heads/AXiVer' && github.event.head_commit.message == 'release: v3.0.0')
     runs-on: ubuntu-latest
     environment: DOCKERHUB
     permissions:
@@ -24,6 +30,28 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+
+    - name: Resolve image and release names
+      id: release
+      shell: bash
+      run: |
+        set -euo pipefail
+        tag="$GITHUB_REF_NAME"
+        if [[ "$GITHUB_REF" == refs/heads/AXiVer && "$GITHUB_EVENT_NAME" == push ]]; then
+          tag=v3.0.0
+          existing=$(git ls-remote --refs origin "refs/tags/$tag")
+          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA"$'\t'* ]]; then
+            echo "Refusing to replace an existing release tag" >&2
+            exit 1
+          fi
+        fi
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+    - name: Set up ARM64 emulation
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: arm64
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
@@ -48,15 +76,15 @@ jobs:
       uses: docker/metadata-action@v5
       with:
         images: |
-          ghcr.io/${{ github.repository }}
+          ${{ steps.release.outputs.image }}
           ${{ secrets.DOCKERHUB_USERNAME }}/${{ github.event.repository.name }},enable=${{ vars.ENABLE_DOCKERHUB == 'true' }}
         flavor: |
           latest=false
         tags: |
-          type=semver,pattern={{version}}
-          type=semver,pattern={{major}}.{{minor}}
-          type=semver,pattern={{major}}
-          type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', 'master') || startsWith(github.ref, 'refs/tags/') }}
+          type=semver,value=${{ steps.release.outputs.tag }},pattern={{version}}
+          type=semver,value=${{ steps.release.outputs.tag }},pattern={{major}}.{{minor}}
+          type=semver,value=${{ steps.release.outputs.tag }},pattern={{major}}
+          type=raw,value=latest,enable=${{ github.event_name == 'push' || github.ref == 'refs/heads/master' }}
 
     - name: Build and push Docker image
       id: build-image
@@ -65,79 +93,77 @@ jobs:
         context: .
         platforms: linux/amd64,linux/arm64
         push: true
+        build-args: |
+          UBUNTU_APT_MIRROR=
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
         cache-from: type=gha
         cache-to: type=gha,mode=max
 
+    - name: Verify the published index and installed applications
+      if: github.event_name == 'push'
+      env:
+        IMAGE: ${{ steps.release.outputs.image }}
+        DIGEST: ${{ steps.build-image.outputs.digest }}
+        VERSION: ${{ steps.meta.outputs.version }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > "$RUNNER_TEMP/index.json"
+        jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]' "$RUNNER_TEMP/index.json"
+        for tag in "$VERSION" latest; do
+          docker buildx imagetools inspect "$IMAGE:$tag" > "$RUNNER_TEMP/manifest.txt"
+          grep -E "^Digest:[[:space:]]+$DIGEST$" "$RUNNER_TEMP/manifest.txt"
+          echo "$IMAGE:$tag $DIGEST"
+        done
+        for arch in amd64 arm64; do
+          docker run --platform="linux/$arch" --rm --pull=always --entrypoint /bin/sh "$IMAGE@$DIGEST" -ec '
+            test "$(dpkg --print-architecture)" = "$1"
+            test -x /usr/local/bin/selkies-upload-sidecar
+            test -s /usr/local/lib/libselkies_upload_sidecar.so
+            test -f /defaults/desktop-grid.xbm
+            command -v xsetroot
+            test -x /usr/bin/wechat
+            test -x /usr/bin/qq
+            cd /scripts
+            python3 -B -c "import aggregate_session, aggregate_forward, xdnd_receiver, container_download"
+            /lsiopy/bin/python3 -c "from importlib.metadata import version; assert version(\"pixelflux\") == \"2.2.3\""
+          ' smoke "$arch"
+        done
+        printf '## Docker\n\n%s\n\n%s\n\nVerified linux/amd64 and linux/arm64.\n' "$IMAGE:$VERSION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
     - name: Generate artifact attestation
       if: github.event_name != 'workflow_dispatch'
       uses: actions/attest-build-provenance@v1
       with:
-        subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        subject-name: ${{ steps.release.outputs.image }}
         subject-digest: ${{ steps.build-image.outputs.digest }}
         push-to-registry: true
 
-    - name: Output Docker image information
+    - name: Tag the verified release commit
+      if: github.event_name == 'push' && github.ref == 'refs/heads/AXiVer'
+      shell: bash
       run: |
-        echo "## 🐳 Docker Images Published" >> $GITHUB_STEP_SUMMARY
-        echo "### GitHub Container Registry" >> $GITHUB_STEP_SUMMARY
-        echo "**Registry:** ${{ env.REGISTRY }}" >> $GITHUB_STEP_SUMMARY
-        echo "**Repository:** ${{ env.IMAGE_NAME }}" >> $GITHUB_STEP_SUMMARY
-        echo "**Digest:** \`${{ steps.build-image.outputs.digest }}\`" >> $GITHUB_STEP_SUMMARY
-        echo "**Tags:**" >> $GITHUB_STEP_SUMMARY
-        echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-        echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-        echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-        
-        if [ "${{ vars.ENABLE_DOCKERHUB }}" == "true" ]; then
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Docker Hub" >> $GITHUB_STEP_SUMMARY
-          echo "**Registry:** ${{ env.DOCKERHUB_REGISTRY }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Repository:** ${{ github.repository }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Digest:** \`${{ steps.build-image.outputs.digest }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Tags:**" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-        else
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Docker Hub" >> $GITHUB_STEP_SUMMARY
-          echo "⚠️ **Skipped** - Docker Hub push disabled (set ENABLE_DOCKERHUB=true to enable)" >> $GITHUB_STEP_SUMMARY
-        fi
+        set -euo pipefail
+        git push origin "$GITHUB_SHA:refs/tags/v3.0.0"
 
     - name: Create GitHub Release
-      if: startsWith(github.ref, 'refs/tags/v')
+      if: github.event_name == 'push'
       uses: softprops/action-gh-release@v2
       with:
+        tag_name: ${{ steps.release.outputs.tag }}
+        target_commitish: ${{ github.sha }}
         generate_release_notes: true
         make_latest: true
         body: |
-          ## 🐳 Docker Images
-          
-          **GitHub Container Registry:**
-          ```bash
-          docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
-          docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-          ```
-          
-          **Docker Hub** (if enabled):
-          ```bash
-          docker pull ${{ secrets.DOCKERHUB_USERNAME }}/${{ github.event.repository.name }}:${{ steps.meta.outputs.version }}
-          docker pull ${{ secrets.DOCKERHUB_USERNAME }}/${{ github.event.repository.name }}:latest
-          ```
-          
-          ## 🚀 Quick Start
-          **GitHub Container Registry:**
-          ```bash
-          docker run -it -p 3001:3001 -v ./config:/config --device /dev/dri:/dev/dri ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
-          docker run -it -p 3001:3001 -v ./config:/config --device /dev/dri:/dev/dri ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-          ```
-          
-          **Docker Hub** (if enabled):
-          ```bash
-          docker run -it -p 3001:3001 -v ./config:/config --device /dev/dri:/dev/dri ${{ secrets.DOCKERHUB_USERNAME }}/${{ github.event.repository.name }}:${{ steps.meta.outputs.version }}
-          docker run -it -p 3001:3001 -v ./config:/config --device /dev/dri:/dev/dri ${{ secrets.DOCKERHUB_USERNAME }}/${{ github.event.repository.name }}:latest
-          ```
-          
-          Then visit: https://localhost:3001
+          ## Docker
+
+          ~~~bash
+          docker pull ${{ steps.release.outputs.image }}:${{ steps.meta.outputs.version }}
+          ~~~
+
+          Linux AMD64 / ARM64
+
+          Digest **${{ steps.build-image.outputs.digest }}**
+
+          [部署说明](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md)
