@@ -1,17 +1,16 @@
-"""Native drag routing with isolated selections and a scripted XDND client."""
+"""Conversation waypoints never consume or recreate the native selection."""
 
-import os
+import ast
+import asyncio
 from pathlib import Path
-import sys
-import tempfile
 from types import SimpleNamespace as Record
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "root" / "scripts"))
-import aggregate_forward as relay
 from container_download import DownloadError, Downloads
-from xdnd_receiver import Hover, choose_type
+from xdnd_receiver import Hover
 
 
 class DropRoutingTests(unittest.TestCase):
@@ -55,18 +54,11 @@ class DropRoutingTests(unittest.TestCase):
         for y, route in [(40, None), (110, "work"), (159, "work"), (160, None), (165, "friends"),
                          (619, None), (620, "download"), (659, "download"), (660, None), (709, None)]:
             self.assertEqual(self.manager.destination(self.lease, 40, y), route)
-        self.assertIsNone(choose_type("download", ["text/plain"]))
-        self.assertEqual(choose_type("friends", ["text/plain"]), "text/plain")
-        self.assertEqual(choose_type("work", ["text/plain", "text/uri-list"]), "text/uri-list")
-        self.assertIsNone(choose_type(None, ["text/uri-list"]))
         self.manager.event("position", target="work", accepted=True)
         self.assertEqual(self.manager.phase, "forward-target")
         self.assertEqual(self.manager.target, "work")
         self.manager.event("drop")
         self.assertEqual(self.manager.phase, "receiving")
-        self.assertIsNone(choose_type("work", ["application/private"]))
-        self.manager.event("position", target="work", accepted=False, hover_only=True)
-        self.assertEqual(self.manager.phase, "hover-target")
         self.manager.event("leave")
         self.assertEqual(self.manager.phase, "idle")
 
@@ -89,120 +81,74 @@ class DropRoutingTests(unittest.TestCase):
         self.manager.configure(self.sid, self.client, None)
         self.assertIsNone(self.manager.geometry())
 
-    def test_payload_accepts_only_native_bounded_types_and_authorized_files(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            self.enterContext(patch.dict(os.environ, SELKIES_DROP_SOURCE_ROOTS=str(root / "allowed")))
-            (root / "allowed").mkdir()
-            outside = root / "z.txt"
-            outside.write_bytes(b"data")
-            alias = root / "allowed" / "link"
-            alias.symlink_to(root)
-            good = root / "allowed" / "文件 1.txt"
-            good.write_bytes(b"data")
-            mime = "text/uri-list"
-            self.assertEqual(relay.prepare(mime, good.as_uri().encode())[mime], (good.as_uri()+"\r\n").encode())
-            for bad in [outside.as_uri(), (alias / outside.name).as_uri(), "https://example.test/remote"]:
-                with self.assertRaises(ValueError):
-                    relay.prepare(mime, bad.encode())
-        self.assertEqual(relay.prepare("UTF8_STRING", b"sample")["text/plain"], b"sample")
-        for mime, body in [("text/html", b"<a>"), ("image/png", b"bad"), ("text/plain", b"x"*65537),
-                           ("text/plain", b"\x00"), ("UTF8_STRING", b"\xff")]:
-            with self.assertRaises(ValueError):
-                relay.prepare(mime, body)
+    def test_release_resolves_only_coordinates_and_never_downloads(self):
+        self.manager.event("dwell", target="work", due=10)
+        dest = {"xid": 25, "pid": 46, "point": [700, 550]}
+        with patch("aggregate_forward.request_hover", return_value=dest) as resolve, patch.object(
+                self.manager, "submit", side_effect=AssertionError("must not fetch the selection")):
+            result = self.manager.hover(self.lease, "work", 71, 5, locate=True)
+            self.assertEqual(result.result(1), dest)
+            resolve.assert_called_once_with("work", 71, 5, (10, 110, 260, 50), locate=True)
+            self.assertEqual(self.manager.phase, "receiving")
 
-    def test_forward_does_not_use_the_download_worker_or_http_copy(self):
-        self.manager._sidecar_request = Mock()
-        with patch("aggregate_forward.deliver", return_value=True) as deliver, patch(
-                "container_download.threading.Thread", side_effect=lambda **opt: Record(start=opt["target"])):
-            self.manager.forward(self.lease, "work", "text/plain", b"sample", 120)
-            self.manager.event("received")
-            self.manager.event("idle")
-        self.manager._sidecar_request.assert_not_called()
-        self.assertEqual(deliver.call_args.args[0], "work")
-        self.assertEqual(self.manager.phase, "forwarded")
+    def test_release_discards_delayed_result_on_leave_or_logout(self):
+        for cancel in (lambda: self.manager.event("dwell", target="", due=0),
+                       lambda: self.manager.configure(self.sid, self.client, None)):
+            self.manager.event("dwell", target="work", due=10)
+            def slow(*args, **kwargs):
+                cancel()
+                return dict(xid=25, pid=46, point=[700, 550])
+            with patch("aggregate_forward.request_hover", side_effect=slow):
+                result = self.manager.hover(self.lease, "work", 71, 5, locate=True)
+                self.assertIsNone(result.result(1))
 
 
-class TransferTests(unittest.TestCase):
-    """Model toolkit Status, SelectionRequest and Finished on a private display."""
+class HeldInputTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.main, self.source = Mock(id=0x1401), Mock(id=0x2501)
-        self.root, self.conn = Mock(), Mock()
-        self.conn.display.info.resource_id_mask = 0xff
-        self.conn.screen.return_value.root = self.root
+        # Exercise the shipped driver without importing the desktop stack.
+        path = Path(__file__).resolve().parents[1] / "root/lsiopy/lib/python3.12/site-packages/selkies/input_handler.py"
+        method = next(n for n in ast.walk(ast.parse(path.read_text(encoding="utf8")))
+                      if isinstance(n, ast.AsyncFunctionDef) and n.name == "_land_chat_drag")
+        scope = dict(asyncio=asyncio, Xlib=Record(X=Record(Button1Mask=256)), MOUSE_POSITION="move")
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), scope)
+        self.land = scope["_land_chat_drag"]
+        self.conn, root, self.rail, main, self.icon = (Mock() for _ in range(5))
+        self.conn.screen.return_value.root = root
         self.conn.intern_atom.side_effect = lambda name: name
-        self.conn.create_resource_object.return_value = self.main
-        self.root.create_window.return_value = self.source
-        self.root.query_pointer.return_value = Record(mask=0, root_x=33, root_y=143)
-        def warp(x, y):
-            self.root.query_pointer.return_value = Record(mask=0, root_x=x, root_y=y)
-        self.root.warp_pointer.side_effect = warp
-        self.conn.get_selection_owner.side_effect = lambda _: self.source if self.source.set_selection_owner.called else 0
-        self.main.get_property.side_effect = lambda atom, *_: Record(
-            value=[5 if atom == "XdndAware" else 11], format=32)
-        self.main.translate_coords.return_value.child = 0
-        self.root.get_property.return_value.value = [self.main.id]
-        self.recipient = Mock(id=self.main.id + 3)
-        self.events = [
-            Record(type=33, client_type="XdndStatus", data=(32, [self.main.id, 1, 0, 0, "XdndActionCopy"])),
-            Record(type=30, requestor=self.recipient, selection="XdndSelection", target="text/plain", property=40, time=5),
-            Record(type=33, client_type="XdndFinished", data=(32, [self.main.id, 1, "XdndActionCopy"])),
-        ]
-        self.conn.pending_events.side_effect = lambda: len(self.events)
-        self.conn.next_event.side_effect = lambda: self.events.pop(0)
-        lib = Record(X=Record(Button1Mask=256, AnyPropertyType=0, InputOnly=2, CopyFromParent=0,
-                              CurrentTime=0, SelectionClear=29, ClientMessage=33, SelectionRequest=30, NONE=0),
-                     Xatom=Record(WINDOW=33, CARDINAL=6, ATOM=4), display=Record(Display=lambda: self.conn),
-                     protocol=Record(event=Record(ClientMessage=Record, SelectionNotify=Record)))
-        self.enterContext(patch.dict(sys.modules, {"Xlib": lib}))
-        self.enterContext(patch("aggregate_forward._server_time", return_value=12345))
-        self.destination = dict(pid=11, xid=self.main.id, epoch=15, point=[710, 620])
-        self.verify = self.enterContext(patch("aggregate_forward._destination", return_value=self.destination))
+        self.conn.create_resource_object.return_value = main
+        self.owner = Record(id=54)
+        self.conn.get_selection_owner.return_value = self.owner
+        self.coords = (120, 190)
+        self.icon.get_attributes.return_value.override_redirect = True
+        root.query_pointer.side_effect = lambda: Record(
+            child=self.icon, mask=256, root_x=self.coords[0], root_y=self.coords[1])
+        root.translate_coords.side_effect = lambda *args: Record(
+            child=main if self.coords == (120, 190) else self.icon)
+        self.values = {"_AXI_CHAT_HOVER": (1, 54), "_AXI_CHAT_READY": (1, 54, 91, 25, 700, 540),
+                       "_NET_ACTIVE_WINDOW": (91,), "_NET_WM_PID": (25,)}
+        for win in (self.rail, main, root):
+            win.get_property.side_effect = lambda atom, *args: Record(
+                value=self.values[atom], format=32, bytes_after=0)
 
-    def transfer(self):
-        return relay.deliver("work", {"text/plain": b"sample"}, 76, lambda: True)
+        def motion(action, coords):
+            self.assertEqual(action, "move")
+            self.coords = coords
 
-    def test_copy_requires_native_acceptance_and_receipt(self):
-        self.assertTrue(self.transfer())
-        self.recipient.change_property.assert_called_once_with(40, "text/plain", 8, b"sample")
-        sequence = [call.args[0].client_type for call in self.main.send_event.call_args_list]
-        self.assertEqual(sequence, ["XdndEnter", "XdndPosition", "XdndDrop"])
-        self.assertEqual(self.verify.call_count, 3)
-        self.assertEqual([c.args for c in self.root.warp_pointer.call_args_list], [(710, 620), (33, 143)])
-        self.source.destroy.assert_called_once()
+        self.driver = Record(xdisplay=self.conn, send_mouse=Mock(side_effect=motion))
 
-    def test_drop_uses_actual_editor_center_and_rejects_a_moved_window(self):
-        self.destination.update(point=[651, 591], frame=[0, 0, 1000, 700, 300])
-        self.verify.side_effect = [self.destination, {**self.destination, "point": [650, 638]},
-                                   {**self.destination, "frame": [20, 0, 1000, 700, 300]}]
-        self.assertFalse(self.transfer())
-        position = self.main.send_event.call_args_list[1].args[0]
-        self.assertEqual(position.data[1][2], (651 << 16) | 591)
-        self.recipient.change_property.assert_not_called()
+    async def test_drag_icon_does_not_block_motion_and_driver_keeps_button_held(self):
+        await self.land(self.driver, self.rail, self.owner)
+        self.driver.send_mouse.assert_called_once_with("move", (700, 540))
+        self.rail.change_property.assert_called_once_with("_AXI_CHAT_RELEASE", "CARDINAL", 32, [1, 54, 120, 190])
 
-    def test_chat_switch_before_selection_request_withholds_payload(self):
-        self.verify.side_effect = [self.destination, self.destination, None]
-        self.assertFalse(self.transfer())
-        self.recipient.change_property.assert_not_called()
+    async def test_changed_owner_or_foreground_cancels_before_motion(self):
+        self.conn.get_selection_owner.return_value = Record(id=91)
+        await self.land(self.driver, self.rail, self.owner)
+        self.conn.get_selection_owner.return_value = self.owner
+        self.values["_NET_ACTIVE_WINDOW"] = (99,)
+        await self.land(self.driver, self.rail, self.owner)
+        self.driver.send_mouse.assert_not_called()
 
-    def test_unrelated_requestor_cannot_receive_selection(self):
-        self.recipient.id = 0x1501
-        self.assertFalse(self.transfer())
-        self.recipient.change_property.assert_not_called()
 
-    def test_early_rejection_allows_another_motion_but_only_one_drop(self):
-        self.events.insert(0, Record(type=33, client_type="XdndStatus",
-                                     data=(32, [self.main.id, 0, 0, 0, 0])))
-        self.assertTrue(self.transfer())
-        messages = [call.args[0] for call in self.main.send_event.call_args_list]
-        self.assertEqual([event.client_type for event in messages],
-                         ["XdndEnter", "XdndPosition", "XdndPosition", "XdndDrop"])
-        self.assertEqual(messages[1].data[1][3], 12345)
-        self.assertEqual(messages[-1].data[1][2], 12345)
-        self.recipient.change_property.assert_called_once()
-
-    def test_reject_move_action_and_do_not_release_data(self):
-        self.events[0].data[1][-1] = "XdndActionMove"
-        self.assertFalse(self.transfer())
-        self.assertEqual(self.main.send_event.call_args.args[0].client_type, "XdndLeave")
-        self.recipient.change_property.assert_not_called()
+if __name__ == "__main__":
+    unittest.main()

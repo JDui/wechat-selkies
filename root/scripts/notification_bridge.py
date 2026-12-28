@@ -1194,15 +1194,8 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                 return
             token = payload["id"]
             try:
-                if "hover" in payload:
-                    from aggregate_forward import hover_chat
-                    ok = hover_chat(AGGREGATE, token, payload["hover"])
-                    self._send_json(200 if ok else 409, {"ok": ok})
-                    return
-                opening = payload.get("open") is True
-                target = AGGREGATE.drop_target(token, locate=opening, selection_epoch=payload.get("selection_epoch"))
-                if opening and not target and AGGREGATE.open_drop(token):
-                    target = AGGREGATE.drop_target(token, locate=True)
+                from aggregate_forward import hover_chat
+                target = hover_chat(AGGREGATE, token, payload.get("hover"), locate=payload.get("locate") is True)
             except Exception:
                 target = None
             self._send_json(200 if target else 409, {"ok": bool(target), "target": target})
@@ -1220,6 +1213,10 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             # already queued before it began, including those in a late pull.
             through = QUEUE.latest_id()
             result = AGGREGATE.command(payload)
+            if not result["ok"] and payload.get("action") == "open":
+                # HTTP 200 also carries application-level refusals. Log only
+                # the server-defined reason, never the request or chat ID.
+                print("[aggregate] navigation open", result["error"], flush=True)
             if result["ok"] and payload.get("action") == "cancel_open" and payload.get("viewer"):
                 self._send_json(200, {"ok": True})
                 return

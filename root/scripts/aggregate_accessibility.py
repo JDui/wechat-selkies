@@ -985,17 +985,21 @@ class _Tree:
         return not self.partial and matches == [target]
 
 
-def _select_drag_row(tree, listing, item, validated):
-    """Select a verified direct child or single-column Qt table row."""
+def _select_drag_row(tree, listing, item, validated, position=None):
+    """Only use a semantic selection. A mouse press here can drag the row."""
     index = tree.call(item, _ACCESSIBLE, "GetIndexInParent")
-    if type(index) is not int or index < 0:
-        return False
-    if (tree.supports(listing, _SELECTION) and validated()
-            and tree.local(tree.call(listing, _ACCESSIBLE, "GetChildAtIndex", "(i)", (index,))) == item):
-        return tree.call(listing, _SELECTION, "SelectChild", "(i)", (index,))
-    if (tree.supports(listing, _TABLE) and tree.prop(listing, "NColumns") == 1 and validated()
-            and tree.local(tree.call(listing, _TABLE, "GetAccessibleAt", "(ii)", (index, 0))) == item):
-        return tree.call(listing, _TABLE, "AddRowSelection", "(i)", (index,))
+    if (type(index) is int and index >= 0 and tree.supports(listing, _SELECTION)
+            and tree.local(tree.call(listing, _ACCESSIBLE, "GetChildAtIndex", "(i)", (index,))) == item
+            and validated() and tree.call(listing, _SELECTION, "SelectChild", "(i)", (index,))):
+        return True
+    # A Qt table cell can have no child index, or one offset by a header.
+    # Resolve the model row independently and verify it still owns this cell.
+    if tree.supports(listing, _TABLE) and tree.prop(listing, "NColumns") == 1:
+        row = position - 1 if type(position) is int and position > 0 else index
+        if (type(row) is int and row >= 0
+                and tree.local(tree.call(listing, _TABLE, "GetAccessibleAt", "(ii)", (row, 0))) == item
+                and validated()):
+            return tree.call(listing, _TABLE, "AddRowSelection", "(i)", (row,))
     return False
 
 
@@ -1749,23 +1753,19 @@ class AccessibleChats:
                     latest = validated()
                     return latest and live_point(latest) == at
 
-                dispatch = getattr(guard, "drag_row", None) if hover and not (
-                    native_page or names or page_title or scope) else None
-
-                def drag_event():
-                    nonlocal dispatch
-                    send, dispatch = dispatch, None
-                    at = live_point(row)
-                    return bool(send and at and recheck(at) and send(at))
-
                 def drag_select():
                     if not hover or native_page or names or page_title:
                         return False
-                    return _select_drag_row(tree, listing, item, validated) or drag_event()
+                    position = row.get("position") or getattr(guard, "position", None)
+                    return _select_drag_row(tree, listing, item, validated, position)
 
                 if point:
                     if not _click(pid, point, lambda: recheck(point)):
                         return False
+                    # A second request may supersede this one while the
+                    # native event is queued. It cannot undo a delivered click.
+                    if hasattr(guard, "dispatched"):
+                        guard.dispatched()
                 elif app == "qq" and tree.supports(item, _ACTION):
                     # Never call Action.DoAction on WeChat custom Qt delegates.
                     actions = tree.call(item, _ACTION, "GetActions") or []
@@ -1785,10 +1785,6 @@ class AccessibleChats:
                     return False
                 if native_page:
                     return OpenedPage() if not cancelled() else False
-                # Some accessibility bridges acknowledge selection without
-                # changing the widget while the source holds a pointer grab.
-                # Only a live, still-unselected ordinary row can be targeted.
-                fallback_at = time.monotonic() + .30
                 until = tree.deadline = time.monotonic() + .80
                 check_pane = time.monotonic() + .065
                 settle = time.monotonic() + .20 if names else 0
@@ -1822,10 +1818,6 @@ class AccessibleChats:
                             check_pane = time.monotonic() + .15
                             if tree.wechat_confirm(listing, frame, item) and validated(confirm=True):
                                 return confirmed()
-                        if (dispatch and time.monotonic() >= fallback_at and not cancelled()
-                                and not tree.selected(listing, item)):
-                            if drag_event():
-                                until = tree.deadline = time.monotonic() + .65
                     except TimeoutError:
                         pass
                     time.sleep(0.025)

@@ -88,9 +88,8 @@ class Downloads:
         self.error = ""
         self.error_id = ""
         self.native_ready = False
-        self.target = self.transfer = ""
+        self.target = ""
         self.dwell_target, self.dwell_due, self.dwell_state = "", 0, ""
-        self.forwarding = False
 
     def _sidecar_request(self, path, method="GET", payload=None, timeout=3.0):
         url = f"http://127.0.0.1:{self.port}{path}"
@@ -124,14 +123,14 @@ class Downloads:
             if area is None:
                 if self.lease and self.lease[:2] == (sid, client):
                     self.lease = None
-                    if self.phase in ("target", "dragging", "unsupported", "forward-target", "hover-target", "receiving"):
+                    if self.phase in ("target", "dragging", "unsupported", "forward-target", "receiving"):
                         self.phase = "idle"
                 return
             if self.lease and self.lease[2] > now and self.lease[:2] != (sid, client):
                 if self.lease[0] == self.identity():
                     raise DownloadError("another-page-active")
             if not self.lease or self.lease[:2] != (sid, client) or self.lease[2] < now:
-                self.target = self.transfer = self.error = self.error_id = ""
+                self.target = self.error = self.error_id = ""
                 self.dwell_target, self.dwell_due, self.dwell_state = "", 0, ""
                 self.phase = "idle"
             self.lease = (sid, client, now + 3, rect, area, rows)
@@ -171,13 +170,9 @@ class Downloads:
                 return
             if phase == "ready":
                 self.native_ready = True
-            if self.forwarding:
-                return
             self.target = ""
             if phase == "position" and fields.get("target", DOWNLOAD):
-                if fields.get("hover_only"):
-                    self.phase, self.target = "hover-target", fields["target"]
-                elif not fields.get("accepted"):
+                if not fields.get("accepted"):
                     self.phase = "unsupported"
                 elif fields.get("target", DOWNLOAD) == DOWNLOAD:
                     self.phase = "target"
@@ -189,73 +184,42 @@ class Downloads:
             elif phase in ("armed", "enter", "position"):
                 self.phase = "dragging"
             elif (phase in ("received", "idle", "leave", "cancelled")
-                  and self.phase not in ("error", "forwarded")):
+                  and self.phase != "error"):
                 self.phase = "idle"
 
-    def hover(self, lease, token, window, serial):
+    def hover(self, lease, token, window, serial, *, locate=False):
+        from concurrent.futures import Future
         from aggregate_forward import request_hover
+        result = Future()
         box = next((row[:4] for row in lease[5] if row[4] == token), None)
-        if not box or self.forwarding:
-            return
-
+        if not box:
+            result.set_result(None)
+            return result
         with self.lock:
             due = self.dwell_due
             self.dwell_state = "opening"
+            if locate:
+                self.phase = "receiving"
 
         def work():
             try:
-                ok = request_hover(token, window, serial, box)
+                dest = request_hover(token, window, serial, box, locate=locate)
             except Exception:
-                ok = False
+                dest = None
             with self.lock:
-                if self.dwell_target == token and self.dwell_due == due:
-                    self.dwell_state = "opened" if ok else "failed"
+                if (self.dwell_target != token or self.dwell_due != due
+                        or self.destination(lease, *box[:2]) != token):
+                    dest = None
+                else:
+                    self.dwell_state = "opened" if dest else "failed"
+                    if locate and not dest:
+                        self.phase = "error"
+                        self.error = "未能确认目标会话，已取消拖放"
+                        self.error_id = str(time.monotonic_ns())
+            result.set_result(dest)
 
         threading.Thread(target=work, name="selkies-hover", daemon=True).start()
-
-    def forward(self, lease, token, mime, payload, owner):
-        from aggregate_forward import prepare, deliver
-        content = prepare(mime, payload)
-        with self.lock:
-            current = self.current()
-            if (self.forwarding or not current or not lease or current[:2] != lease[:2]
-                    or not any(row[4] == token for row in current[5])):
-                raise DownloadError("session-expired")
-            self.forwarding = True
-            self.phase, self.target, self.error, self.error_id = "forwarding", "", "", ""
-            transfer = self.transfer = str(time.monotonic_ns())
-
-        def valid():
-            live = self.current()
-            return bool(live and live[:2] == lease[:2] and self.transfer == transfer)
-
-        failures = []
-
-        def work():
-            try:
-                ok = deliver(token, content, owner, valid, report=failures.append)
-            except Exception as error:
-                failures.append(type(error).__name__)
-                ok = False  # Never log the selection, filename or conversation.
-            with self.lock:
-                self.forwarding = False
-                if valid():
-                    self.phase = "forwarded" if ok else "error"
-                    if not ok:
-                        reason = failures[-1] if failures else "unknown"
-                        print("[dock-download] relay", reason, flush=True)
-                        self.error = {
-                            "unconfirmed-chat": "未能确认目标会话，已取消投放",
-                            "changed-chat": "会话或窗口已变化，已取消投放",
-                            "refused-format": "输入框未接受拖放，请停留 2 秒后拖入右侧",
-                            "no-receiver": "目标窗口未就绪，请切换到该会话后再拖入",
-                            "no-selection": "客户端未读取内容，请拖入右侧输入框",
-                            "no-response": "目标窗口未响应拖放，请拖入右侧输入框",
-                            "no-confirmation": "客户端已读取内容，请在输入框中确认",
-                        }.get(reason, "拖放中断，请重新拖入")
-                        self.error_id = transfer
-
-        threading.Thread(target=work, name="selkies-forward", daemon=True).start()
+        return result
 
     def submit(self, files, lease):
         # The native X11 selection is still owned by Python. File validation,
@@ -337,7 +301,6 @@ class Downloads:
                 native_ready=self.native_ready,
                 phase=phase,
                 target=self.target if own else "",
-                transfer=self.transfer if own else "",
                 error=error,
                 error_id=error_id,
                 jobs=jobs,

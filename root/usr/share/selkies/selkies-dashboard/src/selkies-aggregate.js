@@ -1297,7 +1297,7 @@
             prior.cancelled = true;
             prior.controller.abort();
             samples.skipped++;
-          }, 44);
+          }, prior.sent && !prior.locating ? 125 : 44);
         } else cancelNavigation();
       }
       queued = command;
@@ -1320,7 +1320,7 @@
     const item = openingId && (state.group ? childTokens : byToken).get(openingId);
     const pending = item && rows.get(openingId);
     const destination = item?.app || command.app;
-    const switching = item && command.id !== state.active_conversation;
+    const switching = item && (command.id !== state.active_conversation || sweep.dataset.cover === "1");
     if (pending) pending.node.dataset.opening = "1";
     const locating = item && !state.group && (item.supplemental ||
       state.coverage?.[item.app]?.backfill === "running");
@@ -1357,6 +1357,10 @@
         }
       }
       const receive = receiver();
+      if (operation) {
+        operation.sent = true;
+        operation.locating = locating;
+      }
       const response = await window.fetch(hooks.url, {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest",
@@ -1368,6 +1372,10 @@
       });
       const result = await response.json();
       if (operation?.cancelled) return;
+      // A delayed response from an intermediate row must not re-order
+      // the rail or steal editor focus before the last choice runs.
+      if (command.action === "open" && queued?.action === "open" &&
+          !result.native_only && !result.opened_page) return;
       receive(result.aggregate);
       if (queued && !result.ok) return;
       if (!response.ok || !result.ok || !result.aggregate) {
@@ -1400,7 +1408,7 @@
         hooks.notice("已请求刷新会话");
       }
     } catch (error) {
-      if (operation?.cancelled) return;
+      if (operation?.cancelled || queued?.action === "open") return;
       cancelNavigation();
       if (locating && (timeout.aborted || error?.name === "TimeoutError")) hooks.notice(errors.locate_failed);
       else hooks.notice("暂时无法确认窗口状态，请检查连接后重试", true);
@@ -1736,6 +1744,11 @@
     document.body.appendChild(edgePlate);
     rail = document.createElement("nav");
     rail.id = "selkies-aggregate-rail";
+    // A held remote drag must never turn a row, label or avatar into
+    // a second, local HTML drag source.
+    rail.addEventListener("dragstart", event => {
+      if (event.target.closest?.(".aggregate-chat")) event.preventDefault();
+    }, true);
     rail.className = "allow-native-input";
     rail.setAttribute("aria-label", "聚合会话");
     rail.innerHTML = button("resume", "返回聚合", "返回聚合") + '<div class="aggregate-stack">' +

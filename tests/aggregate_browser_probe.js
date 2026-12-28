@@ -443,6 +443,24 @@ async function run() {
     await page.waitForFunction(() => !document.querySelector("#selkies-aggregate-ripple").dataset.cover);
     const timings = await page.evaluate(() => window.switchTimings);
     console.log("Synthetic rapid-switch rAF intervals in ms", timings);
+    // Unlike the synchronous burst above, return to the selected row
+    // *after* the first request has left the browser. Only the last choice
+    // should settle and the grid must not remain on screen.
+    await sync({ protocol: 2 });
+    assert.deepEqual(await page.evaluate(() => window.coverAtDispatch.splice(0)), [true]);
+    const flight = commands.length;
+    const sent = page.waitForRequest(req => req.url().endsWith("/aggregate") &&
+      req.method() === "POST" && req.postDataJSON().id === "1");
+    await page.locator(chat(1)).click();
+    await sent;
+    await page.evaluate(() => {
+      for (const id of [3, 2]) document.querySelector('[data-conversation="' + id + '"]').click();
+    });
+    await page.waitForFunction(() => !window.selkiesAggregate.busy &&
+      !document.querySelector("#selkies-aggregate-ripple").dataset.cover);
+    assert.deepEqual(commands.slice(flight).filter(cmd => cmd.action === "open").map(c => c.id), ["1", "2"]);
+    assert(await visible(chat(2) + '[aria-pressed="true"]'));
+    assert.deepEqual(await page.evaluate(() => window.coverAtDispatch.splice(0)), [true, true]);
     lag = 0;
     // The clipped wave keeps its optical centre on the row while the grid
     // covers the chat and fades away. Neither layer may overlap the rail.
@@ -500,7 +518,7 @@ async function run() {
       await page.waitForSelector(chat(id) + '[aria-pressed="true"]');
       await page.waitForFunction(() => !window.selkiesAggregate.busy);
     }
-    assert.deepEqual(await page.evaluate(() => window.coverAtDispatch), [true, true, true]);
+    assert.deepEqual(await page.evaluate(() => window.coverAtDispatch), [true, true]);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.click(chat(3));
     await page.waitForSelector(chat(3) + '[aria-pressed="true"]');

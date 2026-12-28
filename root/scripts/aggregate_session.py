@@ -63,6 +63,7 @@ class AggregateSession:
         self._signal = threading.Condition()
         self._intent_lock = threading.Lock()
         self._interactive = threading.Lock()
+        self._pending_click = None
         self._intents = {}
         self._idle_scans = 0
         self._last_scan_ms = 0
@@ -94,7 +95,6 @@ class AggregateSession:
         self._group = None
         self._provider = provider
         self._destination = None
-        self._verified_drop = None
         self._pager = provider
         self._backfill = os.environ.get("SELKIES_AGGREGATE_BACKFILL", "true").lower() not in {
             "no", "off", "false", "0"}
@@ -394,7 +394,7 @@ class AggregateSession:
 
     def _apply(self, snapshot, app, **options):
         if "covered" in snapshot:
-            options["keep_mapped"] = self._backfill
+            options.setdefault("keep_mapped", self._backfill)
         return self._windows.apply(app, **options)
 
     def _layout_key(self, snapshot, target, covered):
@@ -882,7 +882,7 @@ class AggregateSession:
             self._turn_after = self._paint_after = self._foreground_until = 0
         self._last_layout_key = None
         self._native, self._native_owner = "", None
-        self._destination = self._verified_drop = None
+        self._destination = None
         self._chats = ChatIndex()
         self._group = None
         if self._avatars and not self._scanning:
@@ -1144,8 +1144,10 @@ class AggregateSession:
                     and frame[0] == edge and frame[2] == now["width"] - navigation_width + source.width
                     and frame[1] == now.get("top", 0) - trim and frame[3] == now["height"] + trim)
 
+        # Iconifying the source can cancel a drag owned by that client.
+        keep_source = {"keep_mapped": True} if hovering and "covered" in snapshot else {}
         live = snapshot if auxiliary or aligned(snapshot) else self._apply(
-            snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width)
+            snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width, **keep_source)
 
         bound_key = key
 
@@ -1167,10 +1169,13 @@ class AggregateSession:
                     and epoch == self._open_epoch and not intent.is_set())
 
         guard.cancelled = intent.is_set
+        if not hovering and not group:
+            def dispatched():
+                self._pending_click = source.identity, time.monotonic()
+            guard.dispatched = dispatched
+        guard.position = position
         guard.focus_input = getattr(intent, "focus_input", False)
         guard.hover = hovering
-        if hovering and hasattr(intent, "activate_row"):
-            guard.drag_row = lambda point: intent.activate_row(pid, source.identity[1], point)
         guard.previous_page = source.opened_page
         if group:
             guard.scope = group
@@ -1214,10 +1219,20 @@ class AggregateSession:
             guard.recover = recover
 
         result = False
+        pending, self._pending_click = self._pending_click, None
         try:
             if matches(live) and not intent.is_set():
-                result = (provider or self._provider).activate(app, pid, key, guard)
+                if pending and pending[0] == source.identity:
+                    # In A → B → A, B may have received its click but not
+                    # updated the selected row yet. Do not accept stale A.
+                    wait = pending[1] + .12 - time.monotonic()
+                    if wait > 0:
+                        time.sleep(wait)
+                if not intent.is_set():
+                    result = (provider or self._provider).activate(app, pid, key, guard)
         finally:
+            if result:
+                self._pending_click = None
             live = self._windows.inspect()
             page = result if isinstance(result, OpenedPage) else None
             if guard.native_page and page and not page.xid and live["active"] == "other":
@@ -1310,7 +1325,7 @@ class AggregateSession:
                 print("[aggregate] navigation", kind, result["error"], flush=True)
             return result["ok"]
 
-    def drop_target(self, token, *, locate=False, selection_epoch=None):
+    def drop_target(self, token, *, locate=False):
         """Bind a native drag to the selected conversation and physical window."""
         with self._lock:
             if not self._destination or self._native or not self._state["enabled"]:
@@ -1322,26 +1337,13 @@ class AggregateSession:
                     or sum(item["title"] == title for item in source.entries()) != 1):
                 return None
             pid, xid = owner
-            # Qt can synchronously wait for SelectionNotify on the same
-            # GUI thread that answers AT-SPI. Avoid calling back into that
-            # thread during conversion immediately after a live confirmation.
-            proof = self._verified_drop
-            converting = (not locate and type(selection_epoch) is int and selection_epoch == epoch
-                          and proof and proof[0] is self._destination and time.monotonic() < proof[1])
-            if converting:
-                current = source.rows.get(key)
-                if not current or current["id"] != token or current["title"] != title:
-                    return None
-                row = {}
+            if locate and reader is not self._group:
+                row = reader.selected_row(app, pid, key, locate_editor=True)
             else:
-                self._verified_drop = None
-                if locate and reader is not self._group:
-                    row = reader.selected_row(app, pid, key, locate_editor=True)
-                else:
-                    row = reader.selected_row(app, pid, key)
-                data = parse_row(app, row) if row and row.get("key") == key else None
-                if not data or data["title"] != title:
-                    return None
+                row = reader.selected_row(app, pid, key)
+            data = parse_row(app, row) if row and row.get("key") == key else None
+            if not data or data["title"] != title:
+                return None
             live = self._windows.inspect()
             if (live["active"] != app or live.get("active_id") != xid or identity(live, app) != owner
                     or live.get("overlay") or live.get("blocking") or app in live.get("hidden", ())
@@ -1359,8 +1361,6 @@ class AggregateSession:
                 cx, cy = left + width // 2, top + height // 2
                 if x + source.width < cx < x + w and y + h * .45 < cy < y + h:
                     point = [cx, cy]
-            if not converting:
-                self._verified_drop = self._destination, time.monotonic() + .45
             return dict(pid=pid, xid=xid, epoch=epoch, frame=[x, y, w, h, source.width], point=point)
 
     def _conversation(self, payload, intent):

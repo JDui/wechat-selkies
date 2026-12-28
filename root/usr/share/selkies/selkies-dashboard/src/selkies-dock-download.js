@@ -169,15 +169,15 @@
     if (shell.dataset.aggregate === "1") {
       var utilities = shell.closest(".aggregate-utilities");
       if (utilities) utilities.dataset.download = dropText;
-      highlight(holding && (phase === "forward-target" || phase === "hover-target") ? state.target : "");
+      highlight(holding && phase === "forward-target" ? state.target : "");
       if (highlighted) {
-        var nativeOnly = phase === "hover-target", status = state.hover_state;
+        var status = state.hover_state;
         var current = status === "opened" || highlighted.getAttribute("aria-pressed") === "true";
         var remaining = Math.max(0, Math.min(2000, state.hover_ms ?? 2000));
         var timerText = (Math.ceil(remaining / 100) / 10).toFixed(1);
-        var msg = nativeOnly ? timerText + " 秒后拖入右侧" : "松开放入 · " + timerText + " 秒切换";
-        if (current) msg = nativeOnly ? "请拖到右侧松开" : "松开放入当前对话";
-        else if (status === "failed") msg = nativeOnly ? "未切换，请重新拖入" : "松开以切换并放入";
+        var msg = "松开放入 · " + timerText + " 秒切换";
+        if (current) msg = "松开放入当前对话";
+        else if (status === "failed") msg = "未能切换，请重新拖入";
         else if (status === "opening" || remaining === 0) msg = "正在切换…";
         var preview = highlighted.querySelector(".aggregate-preview");
         if (preview.dataset.dropHint !== msg) preview.dataset.dropHint = msg;
@@ -186,8 +186,6 @@
           highlighted.style.setProperty("--dwell-progress", String(1 - remaining / 2000));
         } else delete highlighted.dataset.countdown;
       }
-      if (phase === "forwarded") showNotice(hint, "forwarded:" + state.transfer,
-        "已交给目标会话，请在聊天窗口确认", null, 3200);
     }
     var jobs = state.jobs || [], latest = jobs[jobs.length - 1];
     if (phase === "error" || (phase === "idle" && latest && latest.state === "error")) {
@@ -214,7 +212,7 @@
       hint.textContent = message; hint.dataset.message = message; hint.dataset.link = link || "";
       if (link) { var retry = document.createElement("a"); retry.href = link; retry.download = ""; retry.textContent = "浏览器未开始？点击下载"; hint.appendChild(retry); }
     }
-    hint.hidden = active || phase === "forward-target" || phase === "hover-target" || phase === "forwarding" || !message;
+    hint.hidden = active || phase === "forward-target" || phase === "receiving" || !message;
   }
   async function tick() {
     clearTimeout(timer);
@@ -237,7 +235,7 @@
     } catch (_) { shell.dataset.dropPhase = "idle"; highlight(""); }
     finally {
       busy = false;
-      var transferActive = ["target", "preparing", "forwarding", "forward-target"].includes(shell.dataset.dropPhase);
+      var transferActive = ["target", "preparing", "receiving", "forward-target"].includes(shell.dataset.dropPhase);
       // Renew the 3-second lease less often at rest; pointerdown still refreshes
       // immediately and dragging / file preparation keeps the original cadence.
       if (geometryPending) {
@@ -268,12 +266,12 @@
     dragStart = null;
     holding = false;
     highlight("");
-    // Keep the row lease through a queued Drop and its SelectionNotify.
-    // Slow native sources have up to 3 seconds to provide their data.
+    // Browser button-up precedes the remote release. Keep the conversation
+    // geometry stable while the input worker resolves the editor.
     var until = performance.now() + 3350;
     releaseTimer = setTimeout(function finishDrop() {
       var shell = document.getElementById("selkies-bottom-action-dock-shell");
-      if (shell?.dataset.dropPhase === "receiving" && performance.now() < until) {
+      if (["receiving", "forward-target"].includes(shell?.dataset.dropPhase) && performance.now() < until) {
         tick();
         releaseTimer = setTimeout(finishDrop, 120);
         return;

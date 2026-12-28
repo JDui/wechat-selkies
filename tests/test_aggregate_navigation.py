@@ -124,29 +124,38 @@ class NavigationTests(unittest.TestCase):
             self.assertFalse(self.mode.open_drop(self.source.rows[fixture.OWNER + "/news"]["id"], intent))
             self.assertFalse(self.clicks)
 
-    def test_held_drag_can_address_a_custom_widget_without_selection_api(self):
-        def direct(pid, xid, point):
-            self.assertEqual((pid, xid, point), (11, 33, (175, 140)))
-            self.chosen = "/work"
-            return True
+    def test_interrupted_click_can_settle_before_return_to_same_window(self):
+        self.mode._pending_click = ((11, 33), 100)
+        with patch("aggregate_session.time.monotonic", return_value=100.04), patch(
+                "aggregate_session.time.sleep") as sleep:
+            self.assertTrue(self.open()["ok"])
+            self.assertAlmostEqual(sleep.call_args_list[0].args[0], .08)
+        self.assertIsNone(self.mode._pending_click)
+        self.assertEqual(len(self.clicks), 1)
 
-        intent = SimpleNamespace(hover=True, is_set=lambda: False, activate_row=direct)
-        self.assertTrue(self.mode.open_drop(self.token, intent))
+    def test_table_without_child_index_selects_verified_model_row(self):
+        from aggregate_accessibility import _select_drag_row, _TABLE
+        tree = Mock()
+        tree.supports.side_effect = lambda _, iface: iface == _TABLE
+        tree.prop.return_value = 1
+        tree.local.side_effect = lambda obj: obj
+        tree.call.side_effect = [-1, "/work", True]
+        self.assertTrue(_select_drag_row(tree, "/list", "/work", lambda: True, 3))
+        tree.call.assert_called_with("/list", _TABLE, "AddRowSelection", "(i)", (2,))
+        tree.call.side_effect = [-1, "/different"]
+        self.assertFalse(_select_drag_row(tree, "/list", "/work", lambda: True, 3))
+
+    def test_held_drag_never_presses_a_row_without_selection_support(self):
+        intent = SimpleNamespace(hover=True, is_set=lambda: False,
+                                 activate_row=lambda *args: self.fail("a press can drag the chat card"))
+        self.assertFalse(self.mode.open_drop(self.token, intent))
         self.assertFalse(self.clicks)
-        self.assertEqual(self.chosen, "/work")
 
-    def test_qt_selection_conversion_uses_only_fresh_proof_for_this_chat(self):
+    def test_release_always_rechecks_the_selected_chat(self):
         self.assertTrue(self.open()["ok"])
-        dest = self.mode.drop_target(self.token)
-        epoch = dest["epoch"]
+        self.assertTrue(self.mode.drop_target(self.token))
         with patch.object(self.provider, "selected_row", return_value=None) as gui:
-            self.assertEqual(self.mode.drop_target(self.token, selection_epoch=epoch), dest)
-            gui.assert_not_called()
-            self.snapshot["active_id"] = 501
-            self.assertIsNone(self.mode.drop_target(self.token, selection_epoch=epoch))
-            self.snapshot["active_id"] = 33
-            self.mode._verified_drop = self.mode._destination, 0
-            self.assertIsNone(self.mode.drop_target(self.token, selection_epoch=epoch))
+            self.assertIsNone(self.mode.drop_target(self.token, locate=True))
             gui.assert_called_once()
 
     def test_drop_requires_live_selected_row_foreground_owner_and_epoch(self):
