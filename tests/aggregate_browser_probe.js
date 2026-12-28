@@ -17,7 +17,24 @@ const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <link rel="stylesheet" href="selkies-typography.css"><link rel="stylesheet" href="selkies-aggregate.css">
 <style>body{margin:0} #videoCanvas,#overlayInput{position:absolute;inset:0;width:100%;height:100%;
 box-sizing:border-box}#overlayInput{opacity:0}</style>
-<script src="selkies-aggregate.js"></script><script src="selkies-canvas-rendering.js"></script>
+<script src="selkies-aggregate.js"></script>
+<script>
+  // The banner is shared with stream and browser diagnostics. Observe every
+  // aggregate callback, even if another activity wins the next paint.
+  window.aggregateEffects = [];
+  const initializeAggregate = window.selkiesAggregate.init;
+  window.selkiesAggregate.init = (dock, hooks) => {
+    const observed = { ...hooks };
+    for (const name of ["notice", "acknowledge", "focusInput"]) {
+      observed[name] = (...args) => {
+        window.aggregateEffects.push([name, ...args]);
+        return hooks[name](...args);
+      };
+    }
+    return initializeAggregate(dock, observed);
+  };
+</script>
+<script src="selkies-canvas-rendering.js"></script>
 <script src="selkies-runtime-overrides.js"></script><script src="selkies-dock-download.js"></script>
 </head><body><canvas id="videoCanvas" width="1280" height="720"></canvas><textarea id="overlayInput"></textarea><input type="text" id="keyboard-input-assist" aria-hidden="true" style="position:absolute; left:-9999px; width:1px; height:1px; opacity:0"></body></html>`;
 
@@ -234,9 +251,10 @@ async function run() {
     await next.click();
     await page.waitForFunction(() => !window.selkiesAggregate.busy);
     assert(await visible(chat(1) + " .aggregate-unread"));
-    const failure = '#selkies-activity-banner[data-open="1"] .selkies-activity-banner-title';
-    await page.waitForSelector(failure);
-    assert.match(await page.textContent(failure), /未确认切换/);
+    const failure = page.locator('#selkies-activity-banner[data-open="1"] .selkies-activity-banner-title')
+      .filter({ hasText: /未确认切换|会话位置已变/ });
+    await failure.waitFor({ state: "visible" });
+    assert.match(await failure.textContent(), /未确认切换/);
     rejectOpen = false;
     await next.click();
     await page.waitForSelector(chat(1) + '[aria-pressed="true"]');
@@ -259,6 +277,9 @@ async function run() {
     // A QQ page can open without selecting a conversation. Preserve the
     // unread badge, leave the keyboard alone and clear the pending indicator.
     await sync({ protocol: 2, conversations: [{ ...rows[1], id: "page", title: "群助手", unread: 3 }, ...rows] });
+    const earlier = await page.evaluate(() => window.aggregateEffects.splice(0));
+    assert(earlier.some(([name, message]) => name === "notice" && /未确认切换/.test(message)));
+    assert(earlier.some(([name]) => name === "acknowledge"));
     await page.click(chat("page"));
     await page.waitForFunction(() => !window.selkiesAggregate.busy);
     assert.equal(commands.at(-1).id, "page");
@@ -266,7 +287,8 @@ async function run() {
     assert.equal(await page.getAttribute(chat("page"), "aria-pressed"), "false");
     assert.equal(await page.textContent(chat("page") + " .aggregate-unread"), "3");
     assert.notEqual(await page.evaluate(() => document.activeElement.id), "keyboard-input-assist");
-    assert(!await visible(failure));
+    assert.deepEqual(await page.evaluate(() => window.aggregateEffects), []);
+    assert(!await failure.isVisible());
     await sync({ conversations: rows, active: "wechat", active_conversation: "0", protocol: 1 });
 
     // A recycled or broken picture must not replace a valid, decoded image.
