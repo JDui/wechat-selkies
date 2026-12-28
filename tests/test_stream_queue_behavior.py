@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from tests.test_av1_capture import av1
+
 
 SOURCE = Path(__file__).resolve().parents[1] / "root/lsiopy/lib/python3.12/site-packages/selkies/selkies.py"
 
@@ -29,6 +31,7 @@ def queue_server():
     original.body = [node for node in original.body if getattr(node, "name", "") in names]
     broadcasts = []
     namespace = {"asyncio": asyncio, "time": time, "json": json, "data_logger": logging.getLogger("queue-test"),
+                 "NATIVE_CAPTURE_EXECUTOR": None, "Av1Capture": av1.Av1Capture,
                  "LOW_LATENCY_QUEUE_KEEP_LATEST": 1, "TARGET_FRAMERATE": 30,
                  "MAX_UINT16_FRAME_ID": 65535, "STALLED_CLIENT_TIMEOUT_SECONDS": 4,
                  "STALLED_CLIENT_RECOVERY_SECONDS": 8, "STALLED_CLIENT_RECOVERY_COOLDOWN_SECONDS": 30,

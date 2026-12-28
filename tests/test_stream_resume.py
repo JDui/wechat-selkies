@@ -73,7 +73,7 @@ class VideoResumeTests(unittest.IsolatedAsyncioTestCase):
                                                                         None if succeeds else RuntimeError("device busy")]),
                                          stop_capture=Mock())
                 methods, _ = server_methods({"_start_capture_for_display"},
-                                             ScreenCapture=lambda: native, StripeCallback=lambda callback: callback)
+                                             H264Capture=lambda: native)
                 server._start_capture_for_display = methods._start_capture_for_display.__func__.__get__(server)
                 server._get_capture_settings = lambda *_: legacy_settings()
                 server._video_chunk_sender = AsyncMock()

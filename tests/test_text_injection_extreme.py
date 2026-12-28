@@ -16,7 +16,8 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
 
     @staticmethod
     def client(wayland=False):
-        return SimpleNamespace(is_wayland=wayland)
+        return SimpleNamespace(is_wayland=wayland, send_clipboard_status=Mock(),
+                               _paste_committed_text=AsyncMock())
 
     async def test_non_commit_co_messages_are_ignored(self):
         process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))

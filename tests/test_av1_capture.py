@@ -230,7 +230,12 @@ def server_methods(names, **extra):
     metrics_spec = importlib.util.spec_from_file_location("av1_metrics_tests", BACKEND / "video_diagnostics.py")
     metrics_module = importlib.util.module_from_spec(metrics_spec)
     metrics_spec.loader.exec_module(metrics_module)
+    feedback_spec = importlib.util.spec_from_file_location("av1_feedback_tests", BACKEND / "frame_feedback.py")
+    feedback_module = importlib.util.module_from_spec(feedback_spec)
+    feedback_spec.loader.exec_module(feedback_module)
     namespace = {"asyncio": asyncio, "json": json, "os": os, "data_logger": Mock(),
+                 "FrameFeedback": feedback_module.FrameFeedback, "Av1Capture": av1.Av1Capture,
+                 "NATIVE_CAPTURE_EXECUTOR": None,
                  "websockets": SimpleNamespace(ConnectionClosed=ConnectionError), "IS_WAYLAND": False,
                  "av1_available": lambda: True, "hevc_available": lambda: True, "CURSOR_SIZE": 0,
                  "SETTING_DEFINITIONS": [], "VideoSessionMetrics": metrics_module.VideoSessionMetrics}
@@ -395,8 +400,7 @@ class Av1ServerTests(unittest.IsolatedAsyncioTestCase):
                                       stop_capture=Mock(side_effect=RuntimeError("already stopped")))
         good_capture = SimpleNamespace(start_capture=Mock(), stop_capture=Mock())
         server, _ = server_methods({"_start_capture_for_display"},
-                                   Av1Capture=lambda: bad_capture, ScreenCapture=lambda: good_capture,
-                                   StripeCallback=lambda callback: callback)
+                                   Av1Capture=lambda: bad_capture, H264Capture=lambda: good_capture)
         server._adaptive_sleeping = False
         server._stream_sleep_requested = lambda: False
         server.capture_instances = {}
