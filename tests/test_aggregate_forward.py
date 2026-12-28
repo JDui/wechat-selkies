@@ -28,14 +28,27 @@ class DropRoutingTests(unittest.TestCase):
     def test_dwell_is_once_per_uninterrupted_visit_even_without_pointer_motion(self):
         hover = Hover()
         self.assertFalse(hover.update("work", 0))
-        self.assertFalse(hover.update("work", 2.99))
-        self.assertFalse(hover.update("friends", 3))
-        self.assertFalse(hover.update("friends", 5.99))
-        self.assertTrue(hover.update("friends", 6))
+        self.assertFalse(hover.update("work", 1.99))
+        self.assertFalse(hover.update("friends", 2))
+        self.assertFalse(hover.update("friends", 3.99))
+        self.assertTrue(hover.update("friends", 4))
         self.assertFalse(hover.update("friends", 12))
         self.assertFalse(hover.update(None, 13))
         self.assertFalse(hover.update("friends", 14))
-        self.assertTrue(hover.update("friends", 17))
+        self.assertTrue(hover.update("friends", 16))
+
+    def test_dwell_status_reports_remaining_time_and_clears_on_leave(self):
+        self.manager._sidecar_request = Mock(return_value=(200, {"ok": True}))
+        with patch("container_download.time.monotonic", return_value=1) as now:
+            self.manager.event("position", target="work", accepted=True)
+            self.manager.event("dwell", target="work", due=3)
+            for t, remaining in ((1, 2000), (1.6, 1400), (2.9, 100)):
+                now.return_value = t
+                state = self.manager.status(self.sid, self.client)
+                self.assertEqual(state["hover_state"], "waiting")
+                self.assertEqual(state["hover_ms"], remaining)
+            self.manager.event("dwell", target="", due=0)
+            self.assertIsNone(self.manager.status(self.sid, self.client)["hover_ms"])
 
     def test_only_toolbar_downloads_and_rows_forward(self):
         self.assertEqual(self.manager.geometry(), self.forward["area"])
@@ -120,7 +133,10 @@ class TransferTests(unittest.TestCase):
         self.conn.intern_atom.side_effect = lambda name: name
         self.conn.create_resource_object.return_value = self.main
         self.root.create_window.return_value = self.source
-        self.root.query_pointer.return_value.mask = 0
+        self.root.query_pointer.return_value = Record(mask=0, root_x=33, root_y=143)
+        def warp(x, y):
+            self.root.query_pointer.return_value = Record(mask=0, root_x=x, root_y=y)
+        self.root.warp_pointer.side_effect = warp
         self.conn.get_selection_owner.side_effect = lambda _: self.source if self.source.set_selection_owner.called else 0
         self.main.get_property.side_effect = lambda atom, *_: Record(
             value=[5 if atom == "XdndAware" else 11], format=32)
@@ -139,6 +155,7 @@ class TransferTests(unittest.TestCase):
                      Xatom=Record(WINDOW=33, CARDINAL=6, ATOM=4), display=Record(Display=lambda: self.conn),
                      protocol=Record(event=Record(ClientMessage=Record, SelectionNotify=Record)))
         self.enterContext(patch.dict(sys.modules, {"Xlib": lib}))
+        self.enterContext(patch("aggregate_forward._server_time", return_value=12345))
         self.destination = dict(pid=11, xid=self.main.id, epoch=15, point=[710, 620])
         self.verify = self.enterContext(patch("aggregate_forward._destination", return_value=self.destination))
 
@@ -151,6 +168,7 @@ class TransferTests(unittest.TestCase):
         sequence = [call.args[0].client_type for call in self.main.send_event.call_args_list]
         self.assertEqual(sequence, ["XdndEnter", "XdndPosition", "XdndDrop"])
         self.assertEqual(self.verify.call_count, 3)
+        self.assertEqual([c.args for c in self.root.warp_pointer.call_args_list], [(710, 620), (33, 143)])
         self.source.destroy.assert_called_once()
 
     def test_drop_uses_actual_editor_center_and_rejects_a_moved_window(self):
@@ -171,6 +189,17 @@ class TransferTests(unittest.TestCase):
         self.recipient.id = 0x1501
         self.assertFalse(self.transfer())
         self.recipient.change_property.assert_not_called()
+
+    def test_early_rejection_allows_another_motion_but_only_one_drop(self):
+        self.events.insert(0, Record(type=33, client_type="XdndStatus",
+                                     data=(32, [self.main.id, 0, 0, 0, 0])))
+        self.assertTrue(self.transfer())
+        messages = [call.args[0] for call in self.main.send_event.call_args_list]
+        self.assertEqual([event.client_type for event in messages],
+                         ["XdndEnter", "XdndPosition", "XdndPosition", "XdndDrop"])
+        self.assertEqual(messages[1].data[1][3], 12345)
+        self.assertEqual(messages[-1].data[1][2], 12345)
+        self.recipient.change_property.assert_called_once()
 
     def test_reject_move_action_and_do_not_release_data(self):
         self.events[0].data[1][-1] = "XdndActionMove"

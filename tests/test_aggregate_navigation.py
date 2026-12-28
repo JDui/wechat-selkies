@@ -124,6 +124,31 @@ class NavigationTests(unittest.TestCase):
             self.assertFalse(self.mode.open_drop(self.source.rows[fixture.OWNER + "/news"]["id"], intent))
             self.assertFalse(self.clicks)
 
+    def test_held_drag_can_address_a_custom_widget_without_selection_api(self):
+        def direct(pid, xid, point):
+            self.assertEqual((pid, xid, point), (11, 33, (175, 140)))
+            self.chosen = "/work"
+            return True
+
+        intent = SimpleNamespace(hover=True, is_set=lambda: False, activate_row=direct)
+        self.assertTrue(self.mode.open_drop(self.token, intent))
+        self.assertFalse(self.clicks)
+        self.assertEqual(self.chosen, "/work")
+
+    def test_qt_selection_conversion_uses_only_fresh_proof_for_this_chat(self):
+        self.assertTrue(self.open()["ok"])
+        dest = self.mode.drop_target(self.token)
+        epoch = dest["epoch"]
+        with patch.object(self.provider, "selected_row", return_value=None) as gui:
+            self.assertEqual(self.mode.drop_target(self.token, selection_epoch=epoch), dest)
+            gui.assert_not_called()
+            self.snapshot["active_id"] = 501
+            self.assertIsNone(self.mode.drop_target(self.token, selection_epoch=epoch))
+            self.snapshot["active_id"] = 33
+            self.mode._verified_drop = self.mode._destination, 0
+            self.assertIsNone(self.mode.drop_target(self.token, selection_epoch=epoch))
+            gui.assert_called_once()
+
     def test_drop_requires_live_selected_row_foreground_owner_and_epoch(self):
         self.assertTrue(self.open()["ok"])
         dest = self.mode.drop_target(self.token)

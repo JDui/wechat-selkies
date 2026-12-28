@@ -52,7 +52,12 @@
   function highlight(token) {
     var next = token && document.querySelector('.aggregate-chat[data-conversation="' + CSS.escape(token) + '"]');
     if (highlighted === next) return;
-    if (highlighted) delete highlighted.dataset.drop;
+    if (highlighted) {
+      delete highlighted.dataset.drop;
+      delete highlighted.dataset.countdown;
+      delete highlighted.querySelector(".aggregate-preview").dataset.dropHint;
+      highlighted.style.removeProperty("--dwell-progress");
+    }
     highlighted = next;
     if (next) next.dataset.drop = "1";
   }
@@ -165,6 +170,22 @@
       var utilities = shell.closest(".aggregate-utilities");
       if (utilities) utilities.dataset.download = dropText;
       highlight(holding && (phase === "forward-target" || phase === "hover-target") ? state.target : "");
+      if (highlighted) {
+        var nativeOnly = phase === "hover-target", status = state.hover_state;
+        var current = status === "opened" || highlighted.getAttribute("aria-pressed") === "true";
+        var remaining = Math.max(0, Math.min(2000, state.hover_ms ?? 2000));
+        var timerText = (Math.ceil(remaining / 100) / 10).toFixed(1);
+        var msg = nativeOnly ? timerText + " 秒后拖入右侧" : "松开放入 · " + timerText + " 秒切换";
+        if (current) msg = nativeOnly ? "请拖到右侧松开" : "松开放入当前对话";
+        else if (status === "failed") msg = nativeOnly ? "未切换，请重新拖入" : "松开以切换并放入";
+        else if (status === "opening" || remaining === 0) msg = "正在切换…";
+        var preview = highlighted.querySelector(".aggregate-preview");
+        if (preview.dataset.dropHint !== msg) preview.dataset.dropHint = msg;
+        if (!current && status === "waiting" && remaining > 0) {
+          highlighted.dataset.countdown = timerText;
+          highlighted.style.setProperty("--dwell-progress", String(1 - remaining / 2000));
+        } else delete highlighted.dataset.countdown;
+      }
       if (phase === "forwarded") showNotice(hint, "forwarded:" + state.transfer,
         "已交给目标会话，请在聊天窗口确认", null, 3200);
     }

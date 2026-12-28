@@ -903,19 +903,35 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
 }
 #selkies-aggregate-rail .aggregate-chat[data-drop="1"] .aggregate-preview { font-size: 0; }
 #selkies-aggregate-rail .aggregate-chat[data-drop="1"] .aggregate-preview::after {
-  content: "松开放入 · 3 秒切换";
-  letter-spacing: -.2px;
+  content: attr(data-drop-hint);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.2px;
   color: #24588a;
 }
-#selkies-aggregate-rail .aggregate-chat[data-drop="1"][aria-pressed="true"] .aggregate-preview::after {
-  content: "松开放入当前对话";
+#selkies-aggregate-rail .aggregate-chat[data-countdown]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--chat-accent);
+  transform-origin: left;
+  transform: scaleX(var(--dwell-progress, 0));
+  pointer-events: none;
 }
-#selkies-aggregate-rail:has([data-drop-phase="hover-target"]) .aggregate-chat[data-drop="1"] .aggregate-preview::after {
-  content: "停留 3 秒后拖入右侧";
-}
-#selkies-aggregate-rail:has([data-drop-phase="hover-target"]) .aggregate-chat[data-drop="1"][aria-pressed="true"] .aggregate-preview::after {
-  content: "请拖到右侧松开";
+#selkies-aggregate-rail[data-folded="1"] .aggregate-chat[data-countdown]::after {
+  content: attr(data-countdown);
+  inset: 3px;
+  height: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #102442b8;
+  color: white;
+  font: 600 12px/1 system-ui;
+  font-variant-numeric: tabular-nums;
+  transform: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   #selkies-aggregate-rail .aggregate-utilities::after { transition: opacity .135s cubic-bezier(.2,.76,.22,1); }

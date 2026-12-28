@@ -1200,7 +1200,7 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                     self._send_json(200 if ok else 409, {"ok": ok})
                     return
                 opening = payload.get("open") is True
-                target = AGGREGATE.drop_target(token, locate=opening)
+                target = AGGREGATE.drop_target(token, locate=opening, selection_epoch=payload.get("selection_epoch"))
                 if opening and not target and AGGREGATE.open_drop(token):
                     target = AGGREGATE.drop_target(token, locate=True)
             except Exception:

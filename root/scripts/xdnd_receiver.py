@@ -85,7 +85,7 @@ class Hover:
     def update(self, token, now):
         if token != self.token:
             self.token = token
-            self.due = now + 3 if token else None
+            self.due = now + 2 if token else None
         if self.due is not None and now >= self.due:
             self.due = None
             return True
@@ -161,6 +161,8 @@ def run(manager):
         if hover.token and hover.due is None:
             target.delete_property(hover_atom)
             connection.flush()
+        if hover.token:
+            manager.event("dwell", target="", due=0)
         hover.update(None, 0)
 
     def emit(phase, **fields):
@@ -315,7 +317,11 @@ def run(manager):
                     and manager.destination(drag_lease, pointer.root_x, pointer.root_y) == route):
                 now = time.monotonic()
                 deadline = now + 15
-                if hover.update(route, now):
+                entering = hover.token != route
+                fired = hover.update(route, now)
+                if entering:
+                    manager.event("dwell", target=route, due=hover.due)
+                if fired:
                     hover_id = (hover_id + 1) & 0xffffffff or 1
                     target.change_property(hover_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
                     connection.flush()

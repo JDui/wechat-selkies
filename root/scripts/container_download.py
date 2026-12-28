@@ -89,6 +89,7 @@ class Downloads:
         self.error_id = ""
         self.native_ready = False
         self.target = self.transfer = ""
+        self.dwell_target, self.dwell_due, self.dwell_state = "", 0, ""
         self.forwarding = False
 
     def _sidecar_request(self, path, method="GET", payload=None, timeout=3.0):
@@ -131,6 +132,7 @@ class Downloads:
                     raise DownloadError("another-page-active")
             if not self.lease or self.lease[:2] != (sid, client) or self.lease[2] < now:
                 self.target = self.transfer = self.error = self.error_id = ""
+                self.dwell_target, self.dwell_due, self.dwell_state = "", 0, ""
                 self.phase = "idle"
             self.lease = (sid, client, now + 3, rect, area, rows)
 
@@ -163,6 +165,10 @@ class Downloads:
 
     def event(self, phase, **fields):
         with self.lock:
+            if phase == "dwell":
+                self.dwell_target, self.dwell_due = fields["target"], fields["due"]
+                self.dwell_state = "waiting" if self.dwell_target else ""
+                return
             if phase == "ready":
                 self.native_ready = True
             if self.forwarding:
@@ -192,13 +198,18 @@ class Downloads:
         if not box or self.forwarding:
             return
 
+        with self.lock:
+            due = self.dwell_due
+            self.dwell_state = "opening"
+
         def work():
             try:
-                request_hover(token, window, serial, box)
+                ok = request_hover(token, window, serial, box)
             except Exception:
-                # The original drag remains live, including on slow or
-                # unsupported clients. A later drop is handled independently.
-                pass
+                ok = False
+            with self.lock:
+                if self.dwell_target == token and self.dwell_due == due:
+                    self.dwell_state = "opened" if ok else "failed"
 
         threading.Thread(target=work, name="selkies-hover", daemon=True).start()
 
@@ -218,17 +229,30 @@ class Downloads:
             live = self.current()
             return bool(live and live[:2] == lease[:2] and self.transfer == transfer)
 
+        failures = []
+
         def work():
             try:
-                ok = deliver(token, content, owner, valid)
-            except Exception:
+                ok = deliver(token, content, owner, valid, report=failures.append)
+            except Exception as error:
+                failures.append(type(error).__name__)
                 ok = False  # Never log the selection, filename or conversation.
             with self.lock:
                 self.forwarding = False
                 if valid():
                     self.phase = "forwarded" if ok else "error"
                     if not ok:
-                        self.error = "未能确认目标会话接收了内容，请检查聊天窗口"
+                        reason = failures[-1] if failures else "unknown"
+                        print("[dock-download] relay", reason, flush=True)
+                        self.error = {
+                            "unconfirmed-chat": "未能确认目标会话，已取消投放",
+                            "changed-chat": "会话或窗口已变化，已取消投放",
+                            "refused-format": "输入框未接受拖放，请停留 2 秒后拖入右侧",
+                            "no-receiver": "目标窗口未就绪，请切换到该会话后再拖入",
+                            "no-selection": "客户端未读取内容，请拖入右侧输入框",
+                            "no-response": "目标窗口未响应拖放，请拖入右侧输入框",
+                            "no-confirmation": "客户端已读取内容，请在输入框中确认",
+                        }.get(reason, "拖放中断，请重新拖入")
                         self.error_id = transfer
 
         threading.Thread(target=work, name="selkies-forward", daemon=True).start()
@@ -305,7 +329,10 @@ class Downloads:
                     phase = "idle"
                     error = ""
                     error_id = ""
+            dwell = own and self.dwell_target and self.dwell_target == self.target
             return dict(
+                hover_state=self.dwell_state if dwell else "",
+                hover_ms=max(0, round(1000 * (self.dwell_due - time.monotonic()))) if dwell else None,
                 ok=bool(payload.get("ok", False)),
                 native_ready=self.native_ready,
                 phase=phase,

@@ -1729,8 +1729,8 @@ class AccessibleChats:
                         return None
                     return _point(current["rect"], tree.viewport(listing, frame))
 
-                # An XDND source holds a pointer grab. Do not warp, click,
-                # release the button or focus the editor during dwell.
+                # The XDND grab belongs to the source. Never use XTest,
+                # warp the pointer or focus the editor during dwell.
                 hover = getattr(guard, "hover", False)
                 point = None if hover else live_point(row)
                 if not hover and not point and tree.supports(item, _COMPONENT):
@@ -1741,15 +1741,30 @@ class AccessibleChats:
                     if not row:
                         return False
                     point = live_point(row)
+                def recheck(at):
+                    hit = tree.local(tree.call(listing, _COMPONENT, "GetAccessibleAtPoint",
+                                               "(iiu)", (*at, 0)))
+                    if hit and hit != item and hit != listing and not tree.belongs(hit, item):
+                        return False
+                    latest = validated()
+                    return latest and live_point(latest) == at
+
+                dispatch = getattr(guard, "drag_row", None) if hover and not (
+                    native_page or names or page_title or scope) else None
+
+                def drag_event():
+                    nonlocal dispatch
+                    send, dispatch = dispatch, None
+                    at = live_point(row)
+                    return bool(send and at and recheck(at) and send(at))
+
+                def drag_select():
+                    if not hover or native_page or names or page_title:
+                        return False
+                    return _select_drag_row(tree, listing, item, validated) or drag_event()
+
                 if point:
-                    def recheck():
-                        hit = tree.local(tree.call(listing, _COMPONENT, "GetAccessibleAtPoint",
-                                                   "(iiu)", (*point, 0)))
-                        if hit and hit != item and hit != listing and not tree.belongs(hit, item):
-                            return False
-                        latest = validated()
-                        return latest and live_point(latest) == point
-                    if not _click(pid, point, recheck):
+                    if not _click(pid, point, lambda: recheck(point)):
                         return False
                 elif app == "qq" and tree.supports(item, _ACTION):
                     # Never call Action.DoAction on WeChat custom Qt delegates.
@@ -1760,17 +1775,20 @@ class AccessibleChats:
                     index = next((i for i, info in enumerate(actions)
                                   if info[0].casefold() in names_for_open), None)
                     if index is not None:
-                        if not validated() or not tree.call(item, _ACTION, "DoAction", "(i)", (index,)):
+                        if not validated():
                             return False
-                    elif not hover or not _select_drag_row(tree, listing, item, validated):
+                        if not tree.call(item, _ACTION, "DoAction", "(i)", (index,)) and not drag_select():
+                            return False
+                    elif not drag_select():
                         return False
-                elif not hover or not _select_drag_row(tree, listing, item, validated):
+                elif not drag_select():
                     return False
                 if native_page:
                     return OpenedPage() if not cancelled() else False
-                # Renderer state can arrive after the physical click. Give
-                # these read-only checks their own deadline; a delayed reply
-                # must never result in a second click or action.
+                # Some accessibility bridges acknowledge selection without
+                # changing the widget while the source holds a pointer grab.
+                # Only a live, still-unselected ordinary row can be targeted.
+                fallback_at = time.monotonic() + .30
                 until = tree.deadline = time.monotonic() + .80
                 check_pane = time.monotonic() + .065
                 settle = time.monotonic() + .20 if names else 0
@@ -1804,6 +1822,10 @@ class AccessibleChats:
                             check_pane = time.monotonic() + .15
                             if tree.wechat_confirm(listing, frame, item) and validated(confirm=True):
                                 return confirmed()
+                        if (dispatch and time.monotonic() >= fallback_at and not cancelled()
+                                and not tree.selected(listing, item)):
+                            if drag_event():
+                                until = tree.deadline = time.monotonic() + .65
                     except TimeoutError:
                         pass
                     time.sleep(0.025)

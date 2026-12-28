@@ -94,6 +94,7 @@ class AggregateSession:
         self._group = None
         self._provider = provider
         self._destination = None
+        self._verified_drop = None
         self._pager = provider
         self._backfill = os.environ.get("SELKIES_AGGREGATE_BACKFILL", "true").lower() not in {
             "no", "off", "false", "0"}
@@ -881,6 +882,7 @@ class AggregateSession:
             self._turn_after = self._paint_after = self._foreground_until = 0
         self._last_layout_key = None
         self._native, self._native_owner = "", None
+        self._destination = self._verified_drop = None
         self._chats = ChatIndex()
         self._group = None
         if self._avatars and not self._scanning:
@@ -1167,6 +1169,8 @@ class AggregateSession:
         guard.cancelled = intent.is_set
         guard.focus_input = getattr(intent, "focus_input", False)
         guard.hover = hovering
+        if hovering and hasattr(intent, "activate_row"):
+            guard.drag_row = lambda point: intent.activate_row(pid, source.identity[1], point)
         guard.previous_page = source.opened_page
         if group:
             guard.scope = group
@@ -1300,9 +1304,13 @@ class AggregateSession:
             intent = threading.Event()
         intent.drop = True
         with self._interactive:
-            return self._command({"action": "open", "id": token}, intent)["ok"]
+            result = self._command({"action": "open", "id": token}, intent)
+            if not result["ok"]:
+                kind = "hover" if getattr(intent, "hover", False) else "drop"
+                print("[aggregate] navigation", kind, result["error"], flush=True)
+            return result["ok"]
 
-    def drop_target(self, token, *, locate=False):
+    def drop_target(self, token, *, locate=False, selection_epoch=None):
         """Bind a native drag to the selected conversation and physical window."""
         with self._lock:
             if not self._destination or self._native or not self._state["enabled"]:
@@ -1314,13 +1322,26 @@ class AggregateSession:
                     or sum(item["title"] == title for item in source.entries()) != 1):
                 return None
             pid, xid = owner
-            if locate and reader is not self._group:
-                row = reader.selected_row(app, pid, key, locate_editor=True)
+            # Qt can synchronously wait for SelectionNotify on the same
+            # GUI thread that answers AT-SPI. Avoid calling back into that
+            # thread during conversion immediately after a live confirmation.
+            proof = self._verified_drop
+            converting = (not locate and type(selection_epoch) is int and selection_epoch == epoch
+                          and proof and proof[0] is self._destination and time.monotonic() < proof[1])
+            if converting:
+                current = source.rows.get(key)
+                if not current or current["id"] != token or current["title"] != title:
+                    return None
+                row = {}
             else:
-                row = reader.selected_row(app, pid, key)
-            data = parse_row(app, row) if row and row.get("key") == key else None
-            if not data or data["title"] != title:
-                return None
+                self._verified_drop = None
+                if locate and reader is not self._group:
+                    row = reader.selected_row(app, pid, key, locate_editor=True)
+                else:
+                    row = reader.selected_row(app, pid, key)
+                data = parse_row(app, row) if row and row.get("key") == key else None
+                if not data or data["title"] != title:
+                    return None
             live = self._windows.inspect()
             if (live["active"] != app or live.get("active_id") != xid or identity(live, app) != owner
                     or live.get("overlay") or live.get("blocking") or app in live.get("hidden", ())
@@ -1338,6 +1359,8 @@ class AggregateSession:
                 cx, cy = left + width // 2, top + height // 2
                 if x + source.width < cx < x + w and y + h * .45 < cy < y + h:
                     point = [cx, cy]
+            if not converting:
+                self._verified_drop = self._destination, time.monotonic() + .45
             return dict(pid=pid, xid=xid, epoch=epoch, frame=[x, y, w, h, source.width], point=point)
 
     def _conversation(self, payload, intent):
