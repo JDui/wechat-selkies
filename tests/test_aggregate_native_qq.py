@@ -109,6 +109,20 @@ class NativeConversationMetadataTests(unittest.TestCase):
         self.assertEqual(scan("甲", image="different"), "different")
         self.assertIsNone(scan("甲", preview="同名且内容改变"))
 
+    def test_wechat_portrait_survives_message_update_only_with_a_stable_neighbour(self):
+        source = self.index.sources["wechat"]
+
+        def scan(preview, neighbour, images):
+            rows = [row("a", "甲", "10:20", preview=preview, position=1),
+                    row("b", neighbour, "10:19", position=2)]
+            source.replace("wechat", {"handle": "list", "status": "ready", "rows": rows,
+                                      "list_rect": atspi.LIST_RECT}, atspi.FRAME_RECT, images)
+            return source.rows["a"].get("avatar")
+
+        self.assertEqual(scan("旧消息", "乙", {"a": "verified"}), "verified")
+        self.assertEqual(scan("新消息", "乙", {}), "verified")
+        self.assertIsNone(scan("另一条", "甲", {}))
+
     def test_qq_slot_shift_keeps_verified_neighbouring_portraits_only(self):
         source = self.index.sources["qq"]
 

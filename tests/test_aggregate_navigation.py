@@ -1,4 +1,5 @@
 """Exercise article return and selection without a display or a logged-in client."""
+from contextlib import contextmanager
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -144,6 +145,34 @@ class NavigationTests(unittest.TestCase):
         tree.call.assert_called_with("/list", _TABLE, "AddRowSelection", "(i)", (2,))
         tree.call.side_effect = [-1, "/different"]
         self.assertFalse(_select_drag_row(tree, "/list", "/work", lambda: True, 3))
+
+    def test_chromium_uses_individual_action_names_and_rejects_ancestor_or_menu(self):
+        from aggregate_accessibility import _ACTION, _open_action
+        tree = Mock()
+        empty = [("", "", ""), ("", "", "")]
+        tree.call.side_effect = [empty, "click"]
+        self.assertEqual(_open_action(tree, "/work", True), 0)
+        tree.call.assert_called_with("/work", _ACTION, "GetName", "(i)", (0,))
+        tree.call.side_effect = [empty, "clickAncestor", "showContextMenu"]
+        self.assertIsNone(_open_action(tree, "/work", True))
+
+    def test_qt_hover_without_selection_closes_before_resolving_editor(self):
+        visits = []
+
+        @contextmanager
+        def native(pid, xid, point):
+            visits.append((pid, xid, point))
+            self.chosen = "/work"
+            try:
+                yield lambda recheck: True
+            finally:
+                visits.append("left")
+
+        intent = SimpleNamespace(hover=True, is_set=lambda: False, native_hover=native)
+        self.assertTrue(self.mode.open_drop(self.token, intent))
+        self.assertEqual(visits, [(11, 33, (175, 140)), "left"])
+        self.assertFalse(self.clicks)
+        self.assertTrue(self.mode.drop_target(self.token, locate=True))
 
     def test_held_drag_never_presses_a_row_without_selection_support(self):
         intent = SimpleNamespace(hover=True, is_set=lambda: False,

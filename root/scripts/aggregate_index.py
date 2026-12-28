@@ -352,8 +352,8 @@ class Source:
                     status = "partial"
             merged.update(parsed)
             parsed = merged
-        if app == "qq" and self.rows and parsed and scanned.get("handle") and not scanned.get("unstable"):
-            self._retain_qq_portraits(parsed, ordinals, stable=not self.recycled and not replaced)
+        if app in ("qq", "wechat") and self.rows and parsed and scanned.get("handle") and not scanned.get("unstable"):
+            self._retain_portraits(parsed, ordinals, stable=not self.recycled and not replaced)
         self.changed = activity
         # When the same viewport's object slots all change identities on a
         # scroll, neither the slot count nor its computed setsize is global.
@@ -375,7 +375,7 @@ class Source:
         elif not self.catalog:
             self.rows = old_rows
 
-    def _retain_qq_portraits(self, parsed, ordinals, *, stable):
+    def _retain_portraits(self, parsed, ordinals, *, stable):
         # A new message at the top of a virtual list can shift every slot.
         # Preserve only the picture, never a token or an activation binding.
         old_titles = Counter(row["title"] for row in self.entries())

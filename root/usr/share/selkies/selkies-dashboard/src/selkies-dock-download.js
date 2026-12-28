@@ -54,8 +54,7 @@
     if (highlighted === next) return;
     if (highlighted) {
       delete highlighted.dataset.drop;
-      delete highlighted.dataset.countdown;
-      delete highlighted.querySelector(".aggregate-preview").dataset.dropHint;
+      delete highlighted.dataset.dwell;
       highlighted.style.removeProperty("--dwell-progress");
     }
     highlighted = next;
@@ -173,18 +172,14 @@
       if (highlighted) {
         var status = state.hover_state;
         var current = status === "opened" || highlighted.getAttribute("aria-pressed") === "true";
-        var remaining = Math.max(0, Math.min(2000, state.hover_ms ?? 2000));
-        var timerText = (Math.ceil(remaining / 100) / 10).toFixed(1);
-        var msg = "松开放入 · " + timerText + " 秒切换";
-        if (current) msg = "松开放入当前对话";
-        else if (status === "failed") msg = "未能切换，请重新拖入";
-        else if (status === "opening" || remaining === 0) msg = "正在切换…";
-        var preview = highlighted.querySelector(".aggregate-preview");
-        if (preview.dataset.dropHint !== msg) preview.dataset.dropHint = msg;
-        if (!current && status === "waiting" && remaining > 0) {
-          highlighted.dataset.countdown = timerText;
-          highlighted.style.setProperty("--dwell-progress", String(1 - remaining / 2000));
-        } else delete highlighted.dataset.countdown;
+        if (!current && (status === "waiting" || status === "opening")) {
+          var remaining = status === "opening" ? 0 : Math.max(0, Math.min(1500, state.hover_ms ?? 1500));
+          highlighted.dataset.dwell = "1";
+          highlighted.style.setProperty("--dwell-progress", String(1 - remaining / 1500));
+        } else {
+          delete highlighted.dataset.dwell;
+          highlighted.style.removeProperty("--dwell-progress");
+        }
       }
     }
     var jobs = state.jobs || [], latest = jobs[jobs.length - 1];

@@ -212,13 +212,19 @@ async function run() {
     // conversation order must wait until the receiver's release grace ends.
     await page.mouse.move(756, 340);
     await page.mouse.down();
-    dropState = { phase: "forward-target", target: "1", hover_state: "waiting", hover_ms: 1900 };
+    dropState = { phase: "forward-target", target: "1", hover_state: "waiting", hover_ms: 1200 };
     await page.mouse.move(target.x+26, target.y+24);
-    await page.waitForSelector(chat(1) + '[data-drop="1"][data-countdown="1.9"]');
-    dropState.hover_ms = 800;
-    await page.waitForSelector(chat(1) + '[data-countdown="0.8"]');
-    const hint = await page.locator(chat(1) + " .aggregate-preview").getAttribute("data-drop-hint");
-    assert(hint.includes("0.8 秒切换"));
+    await page.waitForSelector(chat(1) + '[data-drop="1"][data-dwell]');
+    const progress = expected => page.waitForFunction(([selector, value]) => {
+      const row = document.querySelector(selector);
+      return row && Math.abs(parseFloat(row.style.getPropertyValue("--dwell-progress")) - value) < .001;
+    }, [chat(1), expected]);
+    await progress(.2);
+    dropState.hover_ms = 450;
+    await progress(.7);
+    assert(!await page.locator(chat(1)).getAttribute("data-countdown"));
+    assert(!await page.locator(chat(1) + " .aggregate-preview").getAttribute("data-drop-hint"));
+    assert.equal(await page.locator(chat(1)).evaluate(row => getComputedStyle(row, "::after").content), '""');
     assert.equal(dock.forward.rows.find(row => hit(row, [target.x+22, target.y+22]))[4], "1");
     assert(!dock.forward.rows.some(row => buttons.some(point => hit(row, point))));
     const reordered = [rows[1], rows[0], ...rows.slice(2)];

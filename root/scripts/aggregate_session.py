@@ -78,6 +78,7 @@ class AggregateSession:
         self._paint_after = 0
         self._paint_deadlines = {}
         self._unchanged = {}
+        self._avatar_report = {}
         self._nested_groups = os.getenv("SELKIES_AGGREGATE_NESTED_GROUPS", "false").lower() in {
             "yes", "on", "true", "1"}
         self._foreground_until = 0
@@ -517,14 +518,14 @@ class AggregateSession:
                 images = page_cache.augment(app, pid, xid, page["rows"], rect,
                                             verify=check_rows, foreground=app == active)
                 # The virtual page is about to unmount. Give a newly
-                # allocated QQ surface one paint turn within the same budget.
-                if (app == "qq" and not images and page_cache.retry_qq is True
+                # allocated client surface one paint turn within the same budget.
+                if (page_cache.retry_missing is True
                         and time.monotonic() - began + .1 < avatar_seconds and allowed()):
                     time.sleep(.06)
                     if allowed():
                         page_cache.invalidate()
-                        images = page_cache.augment(app, pid, xid, page["rows"], rect,
-                                                    verify=check_rows, foreground=app == active)
+                        images.update(page_cache.augment(app, pid, xid, page["rows"], rect,
+                                                         verify=check_rows, foreground=app == active))
             finally:
                 avatar_seconds -= time.monotonic() - began
             for row in page["rows"]:
@@ -711,7 +712,7 @@ class AggregateSession:
                 except Exception:
                     read = {"status": "unavailable"}
                 pictures = {}
-                retry_qq = False
+                retry_missing = False
                 if (avatars and index is self._chats and epoch == self._open_epoch
                         and read.get("list_rect") and read.get("rows")):
                     try:
@@ -723,7 +724,7 @@ class AggregateSession:
                         pictures = avatars.augment(
                             app, pid, xid, read["rows"], read.get("avatar_viewport") or read["list_rect"],
                             verify=verify if callable(verifier) else None, foreground=app == self._state["active"])
-                        retry_qq = app == "qq" and getattr(avatars, "retry_qq", False) is True
+                        retry_missing = getattr(avatars, "retry_missing", False) is True
                     except Exception:
                         pass  # A missing thumbnail must not block navigation.
                 with self._lock:
@@ -736,6 +737,16 @@ class AggregateSession:
                     frame = snapshot.get("frames", {}).get(app)
                     version = source.version
                     source.replace(app, read, frame, pictures)
+                    # Report counts only, once per change and at most every 30 s.
+                    visible = [source.rows[r["key"]] for r in read.get("rows") or ()
+                               if r.get("showing") is not False and r.get("key") in source.rows]
+                    counts = (len(visible), sum(not r.get("avatar") for r in visible))
+                    at, last = self._avatar_report.get(app, (-60, None))
+                    if (counts[0] and counts != last and time.monotonic() - at >= 30
+                            and (counts[1] or last and last[1])):
+                        self._avatar_report[app] = time.monotonic(), counts
+                        print("[aggregate-avatar]", app, "visible", counts[0], "missing", counts[1],
+                              "retry", int(retry_missing), flush=True)
                     # Electron may repaint an unchanged list on every caret
                     # blink. Back off only that client's paint hints. Real
                     # notifications, user actions and safety scans bypass it.
@@ -745,8 +756,8 @@ class AggregateSession:
                     self._unchanged[app] = repeats
                     delay = (0, 0, .7, 1.1, 1.6, 2.2, 3.0)[repeats]
                     with self._signal:
-                        if retry_qq:
-                            # Retry only QQ through the shared paint queue. A
+                        if retry_missing:
+                            # Retry just this client through the shared paint queue. A
                             # missed batch must not wait for a 12 s safety scan.
                             self._dirty.add(app)
                             delay = .55
@@ -915,8 +926,9 @@ class AggregateSession:
         if self._locating:
             return "interrupted"
         if app in snapshot.get("hidden", ()) or snapshot.get("article"):
+            keep = {"keep_mapped": True} if getattr(intent, "hover", False) and "covered" in snapshot else {}
             snapshot = self._apply(snapshot, app, focus=True, left_inset=self._inset(snapshot),
-                                   native_width=source.width)
+                                   native_width=source.width, **keep)
             if snapshot["active"] != app or identity(snapshot, app) != source.identity:
                 return "focus_failed"
             self._observe(snapshot)
@@ -1087,6 +1099,8 @@ class AggregateSession:
         pid, _ = source.identity
         auxiliary = group and group.surface.xid
         hovering = getattr(intent, "hover", False)
+        if hovering and hasattr(intent, "trace"):
+            intent.trace("open", app=app, mounted=int(not item.get("supplemental")))
         if getattr(intent, "drop", False) and (
                 auxiliary or app in snapshot.get("fixed", ()) or item.get("collection")
                 or collection_names(app, item["title"]) or app == "qq" and item["title"] in QQ_PAGES
@@ -1176,6 +1190,10 @@ class AggregateSession:
         guard.position = position
         guard.focus_input = getattr(intent, "focus_input", False)
         guard.hover = hovering
+        if hovering:
+            guard.xid = source.identity[1]
+            guard.trace = getattr(intent, "trace", lambda *args, **kwargs: None)
+            guard.native_hover = getattr(intent, "native_hover", None)
         guard.previous_page = source.opened_page
         if group:
             guard.scope = group
@@ -1230,6 +1248,8 @@ class AggregateSession:
                         time.sleep(wait)
                 if not intent.is_set():
                     result = (provider or self._provider).activate(app, pid, key, guard)
+            elif hovering:
+                guard.trace("window-unverified")
         finally:
             if result:
                 self._pending_click = None
@@ -1322,19 +1342,26 @@ class AggregateSession:
             result = self._command({"action": "open", "id": token}, intent)
             if not result["ok"]:
                 kind = "hover" if getattr(intent, "hover", False) else "drop"
-                print("[aggregate] navigation", kind, result["error"], flush=True)
+                if hasattr(intent, "trace"):
+                    intent.trace("open-failed", reason=result["error"])
+                else:
+                    print("[aggregate] navigation", kind, result["error"], flush=True)
             return result["ok"]
 
-    def drop_target(self, token, *, locate=False):
+    def drop_target(self, token, *, locate=False, trace=None):
         """Bind a native drag to the selected conversation and physical window."""
         with self._lock:
             if not self._destination or self._native or not self._state["enabled"]:
+                if trace:
+                    trace("unbound")
                 return None
             epoch, opened, app, owner, key, title, reader = self._destination
             source = reader.source if reader is self._group else self._chats.sources.get(app)
             if (epoch != self._open_epoch or opened != token or not source or source.identity != owner
                     or source.selected != token or not all(owner) or not source.width
                     or sum(item["title"] == title for item in source.entries()) != 1):
+                if trace:
+                    trace("binding-changed")
                 return None
             pid, xid = owner
             if locate and reader is not self._group:
@@ -1343,24 +1370,34 @@ class AggregateSession:
                 row = reader.selected_row(app, pid, key)
             data = parse_row(app, row) if row and row.get("key") == key else None
             if not data or data["title"] != title:
+                if trace:
+                    trace("selected-row-unverified")
                 return None
             live = self._windows.inspect()
             if (live["active"] != app or live.get("active_id") != xid or identity(live, app) != owner
                     or live.get("overlay") or live.get("blocking") or app in live.get("hidden", ())
                     or app in live.get("fixed", ())):
+                if trace:
+                    trace("foreground-changed")
                 return None
             x, y, w, h = live["frames"][app]
             if w < source.width + 160 or h < 270:
+                if trace:
+                    trace("pane-too-small")
                 return None
             # Some Qt builds don't expose a separate editable control. Keep
             # the fallback between the formatting toolbar and send buttons.
             point = [x + (w + source.width) // 2, y + h - 62]
             editor = row.get("composer")
+            measured = False
             if editor:
                 left, top, width, height = editor
                 cx, cy = left + width // 2, top + height // 2
                 if x + source.width < cx < x + w and y + h * .45 < cy < y + h:
                     point = [cx, cy]
+                    measured = True
+            if trace:
+                trace("editor" if locate else "selected", app=app, measured=int(measured))
             return dict(pid=pid, xid=xid, epoch=epoch, frame=[x, y, w, h, source.width], point=point)
 
     def _conversation(self, payload, intent):

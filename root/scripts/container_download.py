@@ -190,6 +190,8 @@ class Downloads:
     def hover(self, lease, token, window, serial, *, locate=False):
         from concurrent.futures import Future
         from aggregate_forward import request_hover
+        from xdnd_receiver import drag_log
+        mode = "release" if locate else "dwell"
         result = Future()
         box = next((row[:4] for row in lease[5] if row[4] == token), None)
         if not box:
@@ -202,13 +204,17 @@ class Downloads:
                 self.phase = "receiving"
 
         def work():
+            started = time.monotonic()
             try:
                 dest = request_hover(token, window, serial, box, locate=locate)
-            except Exception:
+                stage = "resolved" if dest else "unconfirmed"
+            except Exception as exc:
+                stage = "bridge-timeout" if isinstance(exc, TimeoutError) else "bridge-error"
                 dest = None
             with self.lock:
                 if (self.dwell_target != token or self.dwell_due != due
                         or self.destination(lease, *box[:2]) != token):
+                    stage = "lease-changed"
                     dest = None
                 else:
                     self.dwell_state = "opened" if dest else "failed"
@@ -216,6 +222,7 @@ class Downloads:
                         self.phase = "error"
                         self.error = "未能确认目标会话，已取消拖放"
                         self.error_id = str(time.monotonic_ns())
+            drag_log(serial, mode, stage, ms=round((time.monotonic() - started) * 1000))
             result.set_result(dest)
 
         threading.Thread(target=work, name="selkies-hover", daemon=True).start()

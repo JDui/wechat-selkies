@@ -7,6 +7,7 @@ can request a scroll within a verified conversation list, without activating it.
 """
 
 from collections import deque
+from contextlib import ExitStack
 import os
 import re
 import threading
@@ -985,6 +986,19 @@ class _Tree:
         return not self.partial and matches == [target]
 
 
+def _open_action(tree, item, hover):
+    # Chromium on Linux can return empty names for every GetActions entry
+    # while GetName(0) on the same object correctly returns "click".
+    allowed = {"click", "activate", "open", "点击", "打开"}
+    if hover:
+        allowed.update({"press", "select", "选择"})
+    for index, info in enumerate((tree.call(item, _ACTION, "GetActions") or [])[:8]):
+        name = (info[0] if info else "") or tree.call(item, _ACTION, "GetName", "(i)", (index,))
+        if isinstance(name, str) and name.strip().casefold() in allowed:
+            return index
+    return None
+
+
 def _select_drag_row(tree, listing, item, validated, position=None):
     """Only use a semantic selection. A mouse press here can drag the row."""
     index = tree.call(item, _ACCESSIBLE, "GetIndexInParent")
@@ -1609,7 +1623,8 @@ class AccessibleChats:
         """Return True for a chat, OpenedPage for a verified category, or False."""
         # GDBusConnection permits concurrent calls. Renderer enumeration,
         # thumbnails and paging must not queue a visible click behind a scan.
-        with self._activation_lock:
+        trace = getattr(guard, "trace", lambda *args, **kwargs: None)
+        with self._activation_lock, ExitStack() as cleanup:
             try:
                 cancelled = getattr(guard, "cancelled", lambda: False)
                 if cancelled():
@@ -1622,6 +1637,7 @@ class AccessibleChats:
                 else:
                     cached = self._lists.get(app)
                 if not tree or not cached or tree.pid(cached[0]) != pid:
+                    trace("tree-unavailable")
                     return False
                 tree.name, listing, frame, paths, table_cells, paged = cached
                 item = paths.get(key)
@@ -1660,8 +1676,11 @@ class AccessibleChats:
                     tree, table_cells = fresh, set()
                     row = validated()
                 if not row:
+                    trace("row-unverified")
                     return False
+
                 def confirmed(pane_check=None):
+                    trace("row-confirmed")
                     if getattr(guard, "focus_input", False) and not cancelled():
                         # Focus is best effort. Its failure must never retry an
                         # activation or cause a second click in another pane.
@@ -1731,7 +1750,11 @@ class AccessibleChats:
                 def live_point(current):
                     if current.get("web") and not current.get("showing"):
                         return None
-                    return _point(current["rect"], tree.viewport(listing, frame))
+                    bounds = tree.viewport(listing, frame)
+                    if bounds and hover and bounds[0] < 0:
+                        # The folded rail can leave only the right edge on screen.
+                        bounds = (0, bounds[1], bounds[0] + bounds[2], bounds[3])
+                    return _point(current["rect"], bounds)
 
                 # The XDND grab belongs to the source. Never use XTest,
                 # warp the pointer or focus the editor during dwell.
@@ -1753,11 +1776,26 @@ class AccessibleChats:
                     latest = validated()
                     return latest and live_point(latest) == at
 
+                native_poll = native_point = None
+
                 def drag_select():
+                    nonlocal native_poll, native_point
                     if not hover or native_page or names or page_title:
                         return False
                     position = row.get("position") or getattr(guard, "position", None)
-                    return _select_drag_row(tree, listing, item, validated, position)
+                    if _select_drag_row(tree, listing, item, validated, position):
+                        trace("row-selection")
+                        return True
+                    native = getattr(guard, "native_hover", None)
+                    if not native or app != "wechat" or scope:
+                        trace("no-selection-interface")
+                        return False
+                    native_point = live_point(row)
+                    if not native_point or not recheck(native_point):
+                        trace("native-point-unverified")
+                        return False
+                    native_poll = cleanup.enter_context(native(pid, guard.xid, native_point))
+                    return bool(native_poll)
 
                 if point:
                     if not _click(pid, point, lambda: recheck(point)):
@@ -1768,16 +1806,14 @@ class AccessibleChats:
                         guard.dispatched()
                 elif app == "qq" and tree.supports(item, _ACTION):
                     # Never call Action.DoAction on WeChat custom Qt delegates.
-                    actions = tree.call(item, _ACTION, "GetActions") or []
-                    names_for_open = {"click", "activate", "open", "点击", "打开"}
-                    if hover:
-                        names_for_open.update({"press", "select", "选择"})
-                    index = next((i for i, info in enumerate(actions)
-                                  if info[0].casefold() in names_for_open), None)
+                    index = _open_action(tree, item, hover)
                     if index is not None:
                         if not validated():
+                            trace("action-row-changed")
                             return False
-                        if not tree.call(item, _ACTION, "DoAction", "(i)", (index,)) and not drag_select():
+                        ack = tree.call(item, _ACTION, "DoAction", "(i)", (index,))
+                        trace("row-action", ack=int(bool(ack)))
+                        if not ack and not drag_select():
                             return False
                     elif not drag_select():
                         return False
@@ -1785,7 +1821,7 @@ class AccessibleChats:
                     return False
                 if native_page:
                     return OpenedPage() if not cancelled() else False
-                until = tree.deadline = time.monotonic() + .80
+                until = tree.deadline = time.monotonic() + (1.35 if native_poll else .80)
                 check_pane = time.monotonic() + .065
                 settle = time.monotonic() + .20 if names else 0
                 while not cancelled() and time.monotonic() < until:
@@ -1807,6 +1843,9 @@ class AccessibleChats:
                                 continue
                         if not preset and tree.selected(listing, item) and validated(confirm=True):
                             return confirmed()
+                        if native_poll and not native_poll(lambda: recheck(native_point)):
+                            trace("native-point-changed")
+                            return False
                         if check_chat and time.monotonic() >= check_pane:
                             check_pane = time.monotonic() + .15
                             def pane_check():
@@ -1821,6 +1860,8 @@ class AccessibleChats:
                     except TimeoutError:
                         pass
                     time.sleep(0.025)
+                trace("selection-cancelled" if cancelled() else "selection-timeout")
                 return False
-            except Exception:
+            except Exception as exc:
+                trace("activation-error", error=type(exc).__name__)
                 return False

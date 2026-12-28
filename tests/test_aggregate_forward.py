@@ -27,21 +27,21 @@ class DropRoutingTests(unittest.TestCase):
     def test_dwell_is_once_per_uninterrupted_visit_even_without_pointer_motion(self):
         hover = Hover()
         self.assertFalse(hover.update("work", 0))
-        self.assertFalse(hover.update("work", 1.99))
+        self.assertFalse(hover.update("work", 1.49))
         self.assertFalse(hover.update("friends", 2))
-        self.assertFalse(hover.update("friends", 3.99))
-        self.assertTrue(hover.update("friends", 4))
+        self.assertFalse(hover.update("friends", 3.49))
+        self.assertTrue(hover.update("friends", 3.5))
         self.assertFalse(hover.update("friends", 12))
         self.assertFalse(hover.update(None, 13))
         self.assertFalse(hover.update("friends", 14))
-        self.assertTrue(hover.update("friends", 16))
+        self.assertTrue(hover.update("friends", 15.5))
 
     def test_dwell_status_reports_remaining_time_and_clears_on_leave(self):
         self.manager._sidecar_request = Mock(return_value=(200, {"ok": True}))
         with patch("container_download.time.monotonic", return_value=1) as now:
             self.manager.event("position", target="work", accepted=True)
-            self.manager.event("dwell", target="work", due=3)
-            for t, remaining in ((1, 2000), (1.6, 1400), (2.9, 100)):
+            self.manager.event("dwell", target="work", due=2.5)
+            for t, remaining in ((1, 1500), (1.6, 900), (2.4, 100)):
                 now.return_value = t
                 state = self.manager.status(self.sid, self.client)
                 self.assertEqual(state["hover_state"], "waiting")
