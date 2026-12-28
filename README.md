@@ -506,7 +506,9 @@ docker run -d \
 docker build -t wechat-selkies:3.1.0-dev .
 ```
 
-构建依赖两个构建参数，普通 `docker build` 已内置默认值，用 BuildKit / buildx 时会自动注入真实平台：
+请使用支持 Dockerfile 1.19 的 BuildKit / buildx。默认镜像完整内置微信、QQ、输入与无障碍支持、字体、音视频组件和 AMD 驱动用户态库（AMD64）。普通启动无需补装这些组件。构建阶段只导出最终文件系统，微信、QQ 和字体独立分层，避免把旧版库、过期的包索引和编译环境带到 NAS。
+
+- `KEEP_BUILD_TOOLS` 默认为 `false`。若还需要在容器内开发 Selkies 或运行 Docker-in-Docker，构建时加 `--build-arg KEEP_BUILD_TOOLS=true` 保留上游附带的工具。此参数只保留基础镜像中已有的内容。默认镜像不提供内嵌 Docker 服务，宿主机的 Docker 和 Compose 使用方式不变。
 
 - `TARGETPLATFORM` / `BUILDPLATFORM` 由 BuildKit 注入。未指定目标平台时按基础镜像架构选择微信和 QQ 安装包。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
@@ -532,7 +534,7 @@ docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.
 docker save -o wechat-selkies-3.1.0-dev-amd.tar wechat-selkies:3.1.0-dev
 ```
 
-仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ 和字体安装脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
+仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ、字体安装和镜像精简脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。
 
 ## 故障排查
 

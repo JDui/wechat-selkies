@@ -28,3 +28,4 @@ scripts/*
 !scripts/fetch_qq.py
 !scripts/install_harmony_fonts.py
 !scripts/install_misans_fonts.py
+!scripts/compact_runtime.sh

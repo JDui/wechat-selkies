@@ -1,26 +1,19 @@
+# syntax=docker/dockerfile:1.19
 # Reuse a locally built app image when converting an existing release; the
 # default still builds WeChat/QQ from the original base image below.
 ARG RUNTIME_BASE=app-base
+ARG KEEP_BUILD_TOOLS=false
 FROM rust:1.96-bookworm AS upload-sidecar-builder
 WORKDIR /build
 COPY upload-sidecar/Cargo.toml upload-sidecar/Cargo.lock ./
 COPY upload-sidecar/src ./src
-RUN cargo build --locked --release
+RUN CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --locked --release
 
 # WeChat for Linux using Selkies baseimage
 FROM ghcr.io/linuxserver/baseimage-selkies:ubuntunoble AS app-base
 
-# Metadata labels
-LABEL org.opencontainers.image.title="WeChat Selkies"
-LABEL org.opencontainers.image.description="WeChat Linux client in browser via Selkies WebRTC"
-LABEL org.opencontainers.image.authors="nickrunning"
-LABEL org.opencontainers.image.source="https://github.com/JDui/wechat-selkies"
-LABEL org.opencontainers.image.documentation="https://github.com/JDui/wechat-selkies#readme"
-LABEL org.opencontainers.image.vendor="WeChat Selkies Project"
-LABEL org.opencontainers.image.licenses="GPL-3.0-only"
-
 # Build arguments for multi-arch support.
-# Inherit BuildKit's automatic arguments. Use the image architecture on legacy builders.
+# Use the image architecture if no target is provided.
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
 # Optional operator-provided QQ package, for offline mirrors.
@@ -34,18 +27,18 @@ RUN if [ -n "$UBUNTU_APT_MIRROR" ]; then \
     fi
 
 RUN apt-get update -o Acquire::Retries=5 && \
-    apt-get install -y fonts-noto-cjk libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-    libxcb-render-util0 libxcb-xkb1 libxkbcommon-x11-0 \
-    shared-mime-info desktop-file-utils libxcb1 libxcb-icccm4 libxcb-image0 \
-    libxcb-keysyms1 libxcb-randr0 libxcb-render0 libxcb-render-util0 libxcb-shape0 \
-    libxcb-shm0 libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1 libxcb-xinerama0 \
-    libxcb-xkb1 libxcb-glx0 libatk1.0-0 libatk-bridge2.0-0 libc6 libcairo2 libcups2 \
-    libdbus-1-3 libfontconfig1 libgbm1 libgcc1 libgdk-pixbuf2.0-0 libglib2.0-0 \
+    apt-get install -y --no-install-recommends \
+    fonts-noto-cjk libxkbcommon-x11-0 shared-mime-info desktop-file-utils \
+    libxcb1 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render0 \
+    libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 \
+    libxcb-xfixes0 libxcb-xkb1 libxcb-xinerama0 libxcb-glx0 \
+    libatk1.0-0 libatk-bridge2.0-0 libc6 libcairo2 libcups2 libdbus-1-3 \
+    libfontconfig1 libgbm1 libgcc1 libgdk-pixbuf2.0-0 libgdk-pixbuf2.0-bin libglib2.0-0 \
     libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libpangocairo-1.0-0 libstdc++6 libx11-6 \
     libxcomposite1 libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 \
-    libxss1 libxtst6 libatomic1 libxcomposite1 libxrender1 libxrandr2 libxkbcommon-x11-0 \
-    libfontconfig1 libdbus-1-3 libsecret-1-0 libnss3 libx11-xcb1 python3-tk stalonetray xprintidle xdotool \
-    pulseaudio pulseaudio-utils alsa-utils
+    libxss1 libxtst6 libatomic1 libsecret-1-0 libx11-xcb1 python3-tk stalonetray \
+    xprintidle xdotool pulseaudio pulseaudio-utils alsa-utils && \
+    rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir python-xlib pulsectl "zeroconf>=0.132,<1"
 
@@ -72,14 +65,13 @@ RUN case "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" in \
     echo "Downloading WeChat for $WECHAT_ARCH architecture from: $WECHAT_URL (version: ${WECHAT_VERSION:-unknown})" && \
     curl -fsSL -o wechat.deb "$WECHAT_URL" && \
     echo "Installing WeChat..." && \
-    (dpkg -i wechat.deb || (apt-get update && apt-get install -f -y && dpkg -i wechat.deb)) && \
+    (dpkg -i wechat.deb || (apt-get update && apt-get install -f -y --no-install-recommends && dpkg -i wechat.deb)) && \
     INSTALLED_WECHAT_VERSION="$(dpkg-deb -f wechat.deb Version 2>/dev/null || echo "${WECHAT_VERSION:-unknown}")" && \
-    rm -f wechat.deb && \
+    rm -f wechat.deb && rm -rf /var/lib/apt/lists/* && \
     echo "WeChat installation completed for $WECHAT_ARCH (installed version: ${INSTALLED_WECHAT_VERSION})"
 
 # Fetch the selected release using the QQ download service. Do not cache expiring URLs.
-COPY scripts/fetch_qq.py /tmp/
-RUN set -eu; \
+RUN --mount=type=bind,source=scripts/fetch_qq.py,target=/tmp/fetch_qq.py set -eu; \
     arch="$(dpkg --print-architecture)"; \
     bundled="$(find /tmp -maxdepth 1 -type f -name 'linuxqq_*.deb' -print -quit)"; \
     if [ -n "$QQ_LOCAL_URL" ]; then \
@@ -91,21 +83,84 @@ RUN set -eu; \
     fi; \
     test "$(dpkg-deb -f qq.deb Architecture)" = "$arch"; \
     echo "Installing QQ $(dpkg-deb -f qq.deb Version) for $arch"; \
-    dpkg -i qq.deb || (apt-get update && apt-get install -f -y && dpkg -i qq.deb); \
-    rm -f qq.deb /tmp/fetch_qq.py
-
-# Clean up
-RUN apt-get purge -y --autoremove
-RUN apt-get autoclean && \
-    rm -rf \
-        /config/.cache \
-        /config/.npm \
-        /var/lib/apt/lists/* \
-        /var/tmp/* \
-        /tmp/*
+    dpkg -i qq.deb || (apt-get update && apt-get install -f -y --no-install-recommends && dpkg -i qq.deb); \
+    rm -f qq.deb; \
+    rm -rf /var/lib/apt/lists/* /config/.cache /config/.npm /var/tmp/*
 
 # configure openbox dock mode for stalonetray
 RUN sed -i '/<dock>/,/<\/dock>/s/<noStrut>no<\/noStrut>/<noStrut>yes<\/noStrut>/' /etc/xdg/openbox/rc.xml
+
+ENV SELKIES_ENCODER="x264enc,h265enc,av1enc"
+
+# update favicon
+RUN cp /usr/share/icons/hicolor/512x512/apps/qq.png /usr/share/selkies/www/icon.png
+
+# AMD runtime overlay, also usable on the existing application image.
+FROM ${RUNTIME_BASE} AS prepared
+ARG TARGETPLATFORM
+# Radeon 780M uses the existing pixelflux VA-API pipeline with Mesa radeonsi.
+# Remove the Intel-only repository/pin when reusing a previous runtime image.
+# The NAS supplies the amdgpu kernel driver and firmware; this installs userspace.
+RUN rm -f /etc/apt/sources.list.d/intel-graphics.list /etc/apt/preferences.d/intel-media
+RUN apt-get update -o Acquire::Retries=5 && \
+    apt-get install -y --no-install-recommends \
+      x11-xserver-utils at-spi2-core python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus-daemon \
+      fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji && \
+    if [ "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" = "linux/amd64" ]; then \
+      apt-get install -y --no-install-recommends \
+        mesa-va-drivers libdrm-amdgpu1 vainfo; \
+    fi && \
+    rm -rf /var/lib/apt/lists/*
+
+# Bundle original SC fonts even when reusing an application base.
+# The installer verifies the pinned official archive and removes its temporary ZIP.
+COPY scripts/install_harmony_fonts.py scripts/install_misans_fonts.py /tmp/
+RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
+    PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
+    rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
+
+# Upgrade the base Selkies Pixelflux package in place. All video codecs now use
+# the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
+ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple
+RUN /lsiopy/bin/pip install --no-cache-dir --no-deps --only-binary=:all: \
+      --index-url "$PIXELFLUX_PIP_INDEX_URL" --upgrade pixelflux==2.2.3
+
+# Only export the final filesystem. Deleted apt indices, superseded locales,
+# Mesa and the old Pixelflux wheel must not survive in lower image layers.
+ARG KEEP_BUILD_TOOLS
+RUN --network=none --mount=type=bind,source=scripts/compact_runtime.sh,target=/tmp/compact_runtime.sh \
+    bash /tmp/compact_runtime.sh "$KEEP_BUILD_TOOLS" && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/debconf/*-old
+
+FROM scratch AS runtime
+COPY --from=prepared --exclude=opt/wechat --exclude=opt/QQ \
+    --exclude=usr/share/fonts --exclude=usr/local/share/fonts / /
+# Keep the two clients and fonts independently reusable across desktop changes.
+COPY --link --from=prepared /opt/wechat/ /opt/wechat/
+COPY --link --from=prepared /opt/QQ/ /opt/QQ/
+COPY --link --from=prepared /usr/share/fonts/ /usr/share/fonts/
+COPY --link --from=prepared /usr/local/share/fonts/ /usr/local/share/fonts/
+
+# FROM scratch resets the LinuxServer/Selkies runtime contract.
+ARG KEEP_BUILD_TOOLS
+ENV PATH="/lsiopy/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    HOME="/config" LANGUAGE="en_US.UTF-8" LANG="en_US.UTF-8" TERM="xterm" \
+    S6_CMD_WAIT_FOR_SERVICES_MAXTIME="0" S6_VERBOSITY="1" S6_STAGE2_HOOK="/docker-mods" \
+    VIRTUAL_ENV="/lsiopy" DISPLAY=":1" PERL5LIB="/usr/local/bin" \
+    START_DOCKER="${KEEP_BUILD_TOOLS}" PULSE_RUNTIME_PATH="/defaults" \
+    SELKIES_INTERPOSER="/usr/lib/selkies_joystick_interposer.so" \
+    NVIDIA_DRIVER_CAPABILITIES="all" DISABLE_ZINK="false" DISABLE_DRI3="false"
+WORKDIR /
+ENTRYPOINT ["/init"]
+EXPOSE 3000 3001
+VOLUME ["/config"]
+
+LABEL org.opencontainers.image.version="3.1.0"
+LABEL org.opencontainers.image.authors="nickrunning"
+LABEL org.opencontainers.image.source="https://github.com/JDui/wechat-selkies"
+LABEL org.opencontainers.image.documentation="https://github.com/JDui/wechat-selkies#readme"
+LABEL org.opencontainers.image.vendor="WeChat Selkies Project"
+LABEL org.opencontainers.image.licenses="GPL-3.0-only"
 
 # set app name
 ENV TITLE="AXi-SNS-Box"
@@ -119,7 +174,6 @@ ENV DISABLE_CORE_DUMPS="true"
 ENV DESKTOP_APP_LOG_MAX_BYTES="1048576"
 ENV PROCESS_WATCHDOG="true"
 ENV WATCHDOG_INTERVAL="20"
-ENV WATCHDOG_TRAY="true"
 ENV WATCHDOG_RESTART_WECHAT="true"
 ENV WATCHDOG_RESTART_QQ="true"
 ENV WATCHDOG_AUDIO="true"
@@ -187,7 +241,6 @@ ENV QQ_WATCHDOG_X11_PING="true"
 ENV QQ_WATCHDOG_X11_TIMEOUT="2"
 ENV SELKIES_ENABLE_BINARY_CLIPBOARD="true"
 ENV SELKIES_PASTE_IMAGE="true"
-ENV SELKIES_ENCODER="x264enc,h265enc,av1enc"
 ENV SELKIES_DEFAULT_FRAMERATE="30"
 ENV SELKIES_DISABLE_GAMEPAD="true"
 ENV SELKIES_DEFAULT_BINARY_CLIPBOARD="true"
@@ -245,12 +298,6 @@ ENV ENABLE_SPLIT_FAB="false"
 ENV SPLIT_FAB_LOG_PATH="/config/logs/split-fab.log"
 ENV SPLIT_FAB_POSITION="bottom-center"
 
-# update favicon
-RUN cp /usr/share/icons/hicolor/512x512/apps/qq.png /usr/share/selkies/www/icon.png
-
-# AMD runtime overlay, also usable on the existing application image.
-FROM ${RUNTIME_BASE} AS runtime
-ARG TARGETPLATFORM
 ENV DRI_NODE="auto"
 ENV LIBVA_DRIVER_NAME="radeonsi"
 ENV SELKIES_ENCODER="x264enc,h265enc,av1enc"
@@ -259,36 +306,10 @@ ENV SELKIES_AGGREGATE_BACKFILL="true"
 ENV SELKIES_AGGREGATE_FAST_OPEN="true"
 LABEL org.opencontainers.image.title="WeChat Selkies AMD Radeon"
 LABEL org.opencontainers.image.description="WeChat Linux desktop with AMD Radeon H.264, HEVC and AV1 via Mesa VA-API"
-# Radeon 780M uses the existing pixelflux VA-API pipeline with Mesa radeonsi.
-# Remove the Intel-only repository/pin when reusing a previous runtime image.
-# The NAS supplies the amdgpu kernel driver and firmware; this installs userspace.
-RUN rm -f /etc/apt/sources.list.d/intel-graphics.list /etc/apt/preferences.d/intel-media
-RUN apt-get update -o Acquire::Retries=5 && \
-    apt-get install -y --no-install-recommends \
-      x11-xserver-utils at-spi2-core python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus-daemon \
-      fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji && \
-    if [ "${TARGETPLATFORM:-linux/$(dpkg --print-architecture)}" = "linux/amd64" ]; then \
-      apt-get install -y --no-install-recommends \
-        mesa-va-drivers libdrm-amdgpu1 vainfo; \
-    fi && \
-    rm -rf /var/lib/apt/lists/*
 
-# Install original SC fonts in the final stage, including reused application bases.
-# The installer verifies the pinned official archive and removes its temporary ZIP.
-COPY scripts/install_harmony_fonts.py scripts/install_misans_fonts.py /tmp/
-RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
-    PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
-    rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
-
-LABEL org.opencontainers.image.version="3.1.0"
-# Upgrade the base Selkies Pixelflux package in place. All video codecs now use
-# the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
-ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple
-RUN /lsiopy/bin/pip install --no-cache-dir --no-deps --only-binary=:all: \
-      --index-url "$PIXELFLUX_PIP_INDEX_URL" --upgrade pixelflux==2.2.3
 COPY /root /
 RUN fc-cache -f
-COPY --from=upload-sidecar-builder /build/target/release/selkies-upload-sidecar /usr/local/bin/selkies-upload-sidecar
+COPY --chmod=755 --from=upload-sidecar-builder /build/target/release/selkies-upload-sidecar /usr/local/bin/selkies-upload-sidecar
 COPY --from=upload-sidecar-builder /build/target/release/libselkies_upload_sidecar.so /usr/local/lib/libselkies_upload_sidecar.so
 
 # The overlay above must never downgrade system directory permissions.  A stray `root/tmp`
@@ -378,8 +399,7 @@ RUN chmod +x /etc/cont-init.d/89-stable-desktop-environment \
     /scripts/patch_openbox_rc.py \
     /scripts/split_fab.py \
     /scripts/wechat/*.sh \
-    /scripts/qq/*.sh \
-    /usr/local/bin/selkies-upload-sidecar
+    /scripts/qq/*.sh
 
 RUN if [ -x /usr/bin/xdg-open ] && [ ! -x /usr/bin/xdg-open.real ]; then mv /usr/bin/xdg-open /usr/bin/xdg-open.real; fi && \
     cp /scripts/xdg-open-wrapper.sh /usr/bin/xdg-open && \

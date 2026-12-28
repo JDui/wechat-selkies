@@ -1,4 +1,4 @@
-name: Published Docker image smoke test
+name: Desktop image size and smoke tests
 
 on:
   workflow_call:
@@ -27,6 +27,11 @@ on:
     branches: [AXiVer]
     paths:
       - ".github/workflows/docker-smoke.yml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "scripts/compact_runtime.sh"
+      - "scripts/fetch_qq.py"
+      - "scripts/install_*_fonts.py"
       - "root/scripts/qq/qq-*.sh"
       - "root/scripts/healthcheck.sh"
       - "root/scripts/process-watchdog.sh"
@@ -42,12 +47,76 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'push' && !inputs.digest
         with:
           persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+        if: github.event_name == 'push' && !inputs.digest
+      - name: Build an unpublished native image and measure the actual gzip layers
+        if: github.event_name == 'push' && !inputs.digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          layout="$RUNNER_TEMP/desktop-oci"
+          docker buildx build --provenance=false --build-arg UBUNTU_APT_MIRROR= \
+            --output "type=oci,tar=false,dest=$layout,compression=gzip" .
+          blobs="$layout/blobs/sha256"
+          manifest=$(jq -er '.manifests | select(length == 1) | .[0].digest | split(":")[1]' "$layout/index.json")
+          size=$(jq -er '[.layers[].size] | add' "$blobs/$manifest")
+          jq -r '.layers[].digest | split(":")[1]' "$blobs/$manifest" > "$RUNNER_TEMP/layers"
+          unpacked=0
+          while read -r layer; do
+            bytes=$(gzip -dc "$blobs/$layer" | wc -c)
+            unpacked=$((unpacked + bytes))
+          done < "$RUNNER_TEMP/layers"
+          # Gzip and uncompressed layer totals in GHCR 3.0.1, index sha256:a3b67afdedf3adba7c2d7b4734e7d03efdba04737d3675c71d4d4c855b0d1d01.
+          arch=$(dpkg --print-architecture)
+          case "$arch" in
+            amd64) baseline=1849844049; raw_baseline=4808228352 ;;
+            arm64) baseline=1829353291; raw_baseline=4804630016 ;;
+            *) exit 1 ;;
+          esac
+          echo "$arch gzip bytes=$size baseline=$baseline saved=$((baseline-size)) unpacked tar bytes=$unpacked raw_saved=$((raw_baseline-unpacked))" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Drop build-only snapshots before loading the very same OCI image.
+          docker buildx prune --all --force
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          skopeo copy "oci:$layout" docker-daemon:desktop-ci:local
+          test "$size" -lt "$baseline"
+          test "$unpacked" -lt "$raw_baseline"
+      - name: Check bundled runtime without networking
+        if: github.event_name == 'push' && !inputs.digest
+        run: |
+          docker run --rm --network=none --entrypoint /bin/bash desktop-ci:local -euc '
+            test -x /init
+            test -z "$(dpkg --audit)"
+            test "$START_DOCKER" = false
+            for tool in docker dockerd containerd gcc g++ cmake; do
+              if command -v "$tool"; then exit 1; fi
+            done
+            test ! -e /etc/s6-overlay/s6-rc.d/user/contents.d/svc-docker
+            test -z "$(find /var/lib/apt/lists -type f -print -quit)"
+            for cmd in cpp xsetroot xdotool xprintidle pactl stalonetray; do command -v "$cmd"; done
+            test -x /opt/wechat/wechat
+            test -x /opt/QQ/qq
+            dpkg-query -W wechat linuxqq
+            test "$(locale charmap)" = UTF-8
+            test -s /usr/local/share/fonts/misans/MiSans-Regular.ttf
+            test -s /usr/local/share/fonts/harmonyos-sans-sc/HarmonyOS_Sans_SC_Regular.ttf
+            fc-match -f "%{family}" "Noto Sans CJK SC" | grep -F "Noto Sans CJK"
+            fc-match -f "%{family}" "Noto Color Emoji" | grep -F "Noto Color Emoji"
+            /usr/bin/python3 -B -c "import gi, tkinter"
+            python3 -B -c "import Xlib, pixelflux, pulsectl, zeroconf"
+            if [[ $(dpkg --print-architecture) == amd64 ]]; then
+              command -v vainfo
+              test -s /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+            fi
+          '
       - name: Check desktop startup, PIN, client processes and watchdog recovery
         shell: bash
         env:
@@ -59,9 +128,12 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$ ]]
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
-          docker pull "$image"
+          if [[ "$GITHUB_EVENT_NAME" == push && -z "$EXPECTED_DIGEST" ]]; then
+            image=desktop-ci:local
+          else
+            docker pull "$image"
+          fi
           docker image inspect --format '{{.Architecture}} {{.RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
-          mounts=()
           if [[ -n "$EXPECTED_DIGEST" ]]; then
             ref="ghcr.io/${GITHUB_REPOSITORY,,}@$EXPECTED_DIGEST"
             docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -Fx "$ref"
@@ -69,17 +141,11 @@ jobs:
             test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$TAG"
             image="$ref"
             echo "Checking the published image without local script mounts"
-          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "Testing the branch watchdog scripts on the published base image"
-            for script in healthcheck.sh process-watchdog.sh run-desktop-app.sh cpu-diagnostics.sh qq/qq-{healthcheck,processes,restart,launch}.sh; do
-              chmod +x "root/scripts/$script"
-              mounts+=(-v "$PWD/root/scripts/$script:/scripts/$script:ro")
-            done
           fi
           export PASSWORD
           PASSWORD="$(openssl rand -hex 12)"
           echo "::add-mask::$PASSWORD"
-          docker run -d "${mounts[@]}" --name desktop --shm-size=2g -p 127.0.0.1:3001:3001 \
+          docker run -d --name desktop --shm-size=2g -p 127.0.0.1:3001:3001 \
             -e PASSWORD -e WATCHDOG_INTERVAL=8 -e WATCHDOG_RESTART_QQ -e AUTO_START_QQ=true -e AUTO_START_WECHAT=true "$image"
           base=https://127.0.0.1:3001
           cd "$RUNNER_TEMP"
@@ -97,6 +163,8 @@ jobs:
           grep -F 'src/selkies-aggregate.js' index.html
           if [[ -n "$EXPECTED_DIGEST" ]]; then
             grep -F "src/selkies-aggregate.js?v=$TAG" index.html
+          fi
+          if [[ -n "$EXPECTED_DIGEST" || "$GITHUB_EVENT_NAME" == push ]]; then
             docker exec desktop sh -ec '
               test -z "$(dpkg --audit)"
               test -x /usr/local/bin/selkies-upload-sidecar
@@ -143,7 +211,7 @@ jobs:
       - name: Diagnose startup failures
         if: failure()
         run: |
-          docker inspect --format '{{json .State}}' desktop
+          docker inspect --format '{{json .State}}' desktop || exit 0
           docker exec desktop ps -eo comm,state | sort | uniq -c || true
           docker exec desktop ps -C qq -o pid,ppid,state,args | cut -c1-105 | head -20 || true
           docker exec desktop tail -15 /config/logs/process-watchdog.log || true
