@@ -1,0 +1,72 @@
+name: Published Docker image smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GHCR image tag
+        default: latest
+        required: true
+        type: string
+  push:
+    branches: [AXiVer]
+    paths: [".github/workflows/docker-smoke.yml"]
+
+permissions: {}
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - name: Start the public image with a fresh profile
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || 'latest' }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
+          docker pull "$image"
+          docker image inspect --format '{{.Architecture}} {{.RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+          export PASSWORD
+          PASSWORD="$(openssl rand -hex 12)"
+          echo "::add-mask::$PASSWORD"
+          docker run -d --name desktop --shm-size=2g -p 127.0.0.1:3001:3001 \
+            -e PASSWORD -e AUTO_START_QQ=true -e AUTO_START_WECHAT=true "$image"
+          base=https://127.0.0.1:3001
+          cd "$RUNNER_TEMP"
+          for attempt in {1..48}; do
+            if docker exec desktop /scripts/healthcheck.sh >health.log 2>&1 &&
+               curl -kfs --max-time 5 "$base/" -o login.html && grep -q pinForm login.html; then
+              break
+            fi
+            sleep 4
+          done
+          docker exec desktop /scripts/healthcheck.sh
+          grep -q pinForm login.html
+          curl -kfsS --max-time 10 -X POST -H "X-PIN: $PASSWORD" -c cookies "$base/auth/pin" | jq -e '.ok == true'
+          curl -kfsS --max-time 10 -b cookies "$base/" -o index.html
+          grep -F 'src/selkies-aggregate.js' index.html
+          for ext in js css; do
+            curl -kfsS --max-time 10 -b cookies "$base/src/selkies-aggregate.$ext" -o "aggregate.$ext"
+            test -s "aggregate.$ext"
+            grep -qi aggregate "aggregate.$ext"
+          done
+          docker exec desktop dpkg-query -W wechat linuxqq libsecret-1-0
+          sleep 12
+          docker exec desktop /scripts/healthcheck.sh
+          echo "Desktop, WeChat, QQ, HTTPS, PIN and aggregate assets passed."
+      - name: Diagnose startup failures
+        if: failure()
+        run: |
+          docker inspect --format '{{json .State}}' desktop
+          docker exec desktop ps -eo comm,state | sort | uniq -c || true
+          docker logs --tail 120 desktop 2>&1 | grep -iE 'fail|error|warn|denied|fatal|traceback|missing' || true
+      - name: Remove the test profile
+        if: always()
+        run: docker rm -fv desktop || true

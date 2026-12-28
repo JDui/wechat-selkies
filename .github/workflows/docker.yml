@@ -3,9 +3,6 @@ name: Build and Publish Docker Image
 on:
   workflow_dispatch:
   push:
-    # One release cut on AXiVer. Ordinary branch pushes cannot publish.
-    branches: [AXiVer]
-    paths: [".github/workflows/docker.yml"]
     tags:
       - 'v*'
 
@@ -15,10 +12,6 @@ env:
 
 jobs:
   build-and-publish:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.ref_type == 'tag' ||
-      (github.ref == 'refs/heads/AXiVer' && github.event.head_commit.message == 'release: v3.0.0')
     runs-on: ubuntu-latest
     environment: DOCKERHUB
     permissions:
@@ -36,16 +29,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        tag="$GITHUB_REF_NAME"
-        if [[ "$GITHUB_REF" == refs/heads/AXiVer && "$GITHUB_EVENT_NAME" == push ]]; then
-          tag=v3.0.0
-          existing=$(git ls-remote --refs origin "refs/tags/$tag")
-          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA"$'\t'* ]]; then
-            echo "Refusing to replace an existing release tag" >&2
-            exit 1
-          fi
-        fi
-        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
         echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
     - name: Set up ARM64 emulation
@@ -112,17 +96,17 @@ jobs:
       env:
         IMAGE: ${{ steps.release.outputs.image }}
         DIGEST: ${{ steps.build-image.outputs.digest }}
-        VERSION: ${{ steps.meta.outputs.version }}
+        TAGS: ${{ steps.meta.outputs.tags }}
       shell: bash
       run: |
         set -euo pipefail
         docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > "$RUNNER_TEMP/index.json"
         jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]' "$RUNNER_TEMP/index.json"
-        for tag in "$VERSION" "${VERSION%.*}" "${VERSION%%.*}" latest; do
-          docker buildx imagetools inspect "$IMAGE:$tag" > "$RUNNER_TEMP/manifest.txt"
+        while IFS= read -r ref; do
+          docker buildx imagetools inspect "$ref" > "$RUNNER_TEMP/manifest.txt"
           grep -E "^Digest:[[:space:]]+$DIGEST$" "$RUNNER_TEMP/manifest.txt"
-          echo "$IMAGE:$tag $DIGEST"
-        done
+          echo "$ref $DIGEST"
+        done <<< "$TAGS"
         for arch in amd64 arm64; do
           docker run --platform="linux/$arch" --rm --pull=always --entrypoint /bin/sh "$IMAGE@$DIGEST" -ec '
             test "$(dpkg --print-architecture)" = "$1"
@@ -138,7 +122,7 @@ jobs:
             /lsiopy/bin/python3 -c "from importlib.metadata import version; assert version(\"pixelflux\") == \"2.2.3\""
           ' smoke "$arch"
         done
-        printf '## Docker\n\n%s\n\n%s\n\nVerified linux/amd64 and linux/arm64.\n' "$IMAGE:$VERSION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+        printf '## Docker\n\n%s\n\n%s\n\nVerified linux/amd64 and linux/arm64.\n' "$TAGS" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Generate artifact attestation
       if: github.event_name != 'workflow_dispatch'
@@ -147,13 +131,6 @@ jobs:
         subject-name: ${{ steps.release.outputs.image }}
         subject-digest: ${{ steps.build-image.outputs.digest }}
         push-to-registry: true
-
-    - name: Tag the verified release commit
-      if: github.event_name == 'push' && github.ref == 'refs/heads/AXiVer'
-      shell: bash
-      run: |
-        set -euo pipefail
-        git push origin "$GITHUB_SHA:refs/tags/v3.0.0"
 
     - name: Create GitHub Release
       if: github.event_name == 'push'
