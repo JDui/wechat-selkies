@@ -17,7 +17,6 @@
     chat: "M3 4h18v13H9l-6 4ZM7 9h10M7 13h6",
     settings: "M9 4l.8-2h4.4l.8 2 1.8 1 2.3-.3 2.1 3.7-1.4 1.9v3.4l1.4 1.9-2.1 3.7-2.3-.3-1.8 1-.8 2H9.8L9 20l-1.8-1-2.3.3-2.1-3.7 1.4-1.9v-3.4L2.8 8.4l2.1-3.7 2.3.3Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
     fold: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM9 3v18m7-12-3 3 3 3",
-    expand: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM9 3v18m4-12 3 3-3 3"
   };
   const errors = {
     group_unavailable: "暂时读不到组内列表，可点组名右侧的图标查看原生列表",
@@ -38,10 +37,15 @@
     restore_failed: "桌面布局未能恢复，请重试返回桌面"
   };
   const sourceLabels = {
-    absent: "启动", starting: "启动中", loading: "同步中", partial: "部分会话",
+    absent: "启动", starting: "启动中", loading: "同步中", partial: "会话",
     no_list: "打开会话页", unavailable: "未读取", timeout: "超时"
   };
   const svg = name => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + paths[name] + '"/></svg>';
+  // Centre the painted weight of the two bubbles, including the mirrored state.
+  const snsbox = '<svg class="aggregate-brand" aria-hidden="true" viewBox="-0.65 -0.5 24 24">' +
+    '<path d="M7 6.5V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-1" stroke="#6992ee"/>' +
+    '<path d="M5.5 6.5h9a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6L4 21v-3a3 3 0 0 1-1.5-2.5v-6a3 3 0 0 1 3-3Z" fill="#e5eeff"/>' +
+    '<path d="m11.25 10-2.6 2.5 2.6 2.5" stroke="#3565d7" stroke-width="2"/></svg>';
   const button = (action, label, content) =>
     '<button type="button" data-aggregate-action="' + action + '" aria-label="' + label +
     '" title="' + label + '">' + content + '</button>';
@@ -56,7 +60,12 @@
   let unread = { wechat: false, qq: false };
   let indexedUnread = new Set(), quietUnread = new Set();
   let dragging = false, deferredSnapshot = null;
-  let revealTimer, coveredAt = 0, edgeMotion;
+  let edgeMotion, queuedPoint, ringTexture;
+  const ringSize = 640;
+  const waveDuration = 390;
+  // Width is reported in stream pixels. A 68px inset becomes 54 CSS
+  // pixels at 125% scaling, including the gutter next to the chat.
+  const minRailWidth = 48;
   let returnPosition = null;
   let groupBar, sources, groupOrigin, groupRestore, outgoing, groupMotion;
   let childTokens = new Map();
@@ -86,12 +95,13 @@
       skipped: samples.skipped, server: { ...samples.server } };
   }
   const iconRetries = new Map();
+  const platformIcons = new Map();
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const moving = new Map();
   const ease = "cubic-bezier(.2,.76,.22,1)";
 
-  // Animate the local presentation only. Never sample the stream, resize
-  // the remote client per frame, or defer an input until an effect finishes.
+  // Animate the local presentation only. Never sample the stream or resize
+  // the remote client per frame. Only chat selection waits for the grid.
   function glide(node, frames, duration, easing = ease) {
     if (typeof node?.animate !== "function" || document.hidden || reduceMotion?.matches) return;
     moving.get(node)?.cancel();
@@ -106,37 +116,246 @@
     finishGroupMotion();
     for (const motion of moving.values()) motion.cancel();
     moving.clear();
-    clearTimeout(revealTimer);
-    if (sweep) reveal();
+    if (sweep) delete sweep.dataset.cover;
   }
   reduceMotion?.addEventListener?.("change", endMotion);
 
-  function sweepChat(app) {
-    if (!app || frame.hidden || document.hidden || reduceMotion?.matches) return;
-    clearTimeout(revealTimer);
-    sweep.dataset.app = app;
-    coveredAt = performance.now();
-    // Crossfade tint layers on rapid switches without rewinding the reflection.
-    if (!sweep.dataset.cover) {
-      sweep.dataset.cover = "1";
-      const shine = sweep.firstElementChild;
-      if (!moving.has(shine)) glide(shine, [
-        { transform: "translate3d(-104%,0,0)" },
-        { transform: "translate3d(104%,0,0)" }
-      ], 485, "cubic-bezier(.32,.02,.22,1)");
+  // Cache the colour ramp and polar coordinates independently of the stream.
+  // One soft trough and one iridescent crest, transparent on both sides.
+  function ringPattern() {
+    const canvas = document.createElement("canvas");
+    const size = canvas.width = canvas.height = ringSize;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const image = ctx.createImageData(size, size);
+    const pixels = new Uint32Array(image.data.buffer);
+    const ramp = new Uint8ClampedArray(4096 * 4);
+    const colors = new Uint32Array(ramp.buffer);
+    const tau = 2 * Math.PI;
+    // White-light interference sampled at red, green and blue wavelengths.
+    // Keep the first amber/violet/blue transition and let the next order
+    // lose contrast in the grey highlight, without adding a second ripple.
+    const wavelengths = [625, 535, 455];
+    for (let i = 0; i < colors.length; i++) {
+      const distance = (Math.sqrt(i / colors.length) - .79) / 2.2;
+      const trough = Math.exp(-((distance + .038) ** 2) / .0026);
+      const crest = Math.exp(-((distance - .016) ** 2) / .00088);
+      const gray = 207 - 83 * trough + 43 * crest;
+      const order = 1.24 + 21 * distance;
+      const contrast = 73 * Math.exp(-(((distance + .006) / .032) ** 2));
+      for (let c = 0; c < 3; c++) {
+        ramp[i * 4 + c] = gray - contrast * Math.cos(tau * order * 550 / wavelengths[c]);
+      }
+      ramp[i * 4 + 3] = 146 * trough + 206 * crest;
     }
-    revealTimer = setTimeout(reveal, 720);
+    // Keep the centre stationary. Travelling angular waves deform the
+    // crest independently of its outward scale. Trigonometry is confined
+    // to a narrow angular lookup table while the transition is running.
+    const angles = new Uint16Array(pixels.length);
+    const radii = new Uint16Array(pixels.length);
+    const profile = new Float32Array(1024);
+    const dispersion = new Float32Array(profile.length);
+    const fringe = new Float32Array(profile.length);
+    const centre = .79 * .79 * colors.length;
+    for (let y = 0, i = 0; y < size; y++) {
+      const dy = (y + .5) * 2 / size - 1;
+      for (let x = 0; x < size; x++, i++) {
+        const dx = (x + .5) * 2 / size - 1;
+        radii[i] = (dx * dx + dy * dy) * colors.length;
+        angles[i] = Math.floor((Math.atan2(dy, dx) / tau + .5) * profile.length) % profile.length;
+      }
+    }
+    function paint(progress) {
+      const phase = progress * tau;
+      for (let i = 0; i < profile.length; i++) {
+        const a = i * tau / profile.length;
+        profile[i] = 1 + .063 * Math.sin(4 * a - phase) +
+          .034 * Math.sin(7 * a + 1.35 * phase) + .014 * Math.cos(11 * a - 1.7 * phase);
+        // Independently stretch the inside of the band and shift its
+        // optical phase. Keep both perturbations local to the spectrum.
+        dispersion[i] = .16 * Math.sin(9 * a + 1.6 * phase) + .09 * Math.cos(17 * a - phase);
+        fringe[i] = 44 * Math.sin(13 * a - 1.3 * phase) + 22 * Math.sin(23 * a + 1.9 * phase);
+      }
+      for (let i = 0; i < pixels.length; i++) {
+        const angle = angles[i];
+        let k = radii[i] * profile[angle];
+        const offset = k - centre;
+        const weight = 1 - Math.abs(offset) / 600;
+        if (weight > 0) k += weight * (fringe[angle] + offset * dispersion[angle]);
+        pixels[i] = k < colors.length ? colors[Math.floor(k)] : 0;
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+    paint(0);
+    // Stream recovery and file drops look for the largest document canvas.
+    // Keep this decorative bitmap out of that search and out of input routing.
+    const layer = document.createElement("span");
+    layer.attachShadow({ mode: "open" }).appendChild(canvas);
+    layer.style.width = layer.style.height = size + "px";
+    // Store the time each screen-space dot was crossed. Its ink stays
+    // behind the moving spectrum and decays in place, even as the ring warps.
+    const screen = document.createElement("div");
+    const dots = document.createElement("canvas");
+    const ink = dots.getContext("2d");
+    screen.attachShadow({ mode: "open" }).appendChild(dots);
+    layer.screen = screen;
+    layer.follow = (motion, box, point, start, end) => {
+      const density = Math.min(window.devicePixelRatio || 1, 2, 1920 / box.width, 1200 / box.height);
+      dots.width = Math.max(1, Math.round(box.width * density));
+      dots.height = Math.max(1, Math.round(box.height * density));
+      dots.style.width = dots.style.height = "100%";
+      screen.hidden = false;
+      const cx = point.x - box.left, cy = point.y - box.top;
+      const pitch = Math.max(7, box.width / 235, box.height / 165);
+      const columns = Math.ceil(box.width / pitch);
+      const count = columns * Math.ceil(box.height / pitch);
+      const angleAt = new Uint16Array(count);
+      const distanceAt = new Float32Array(count);
+      const crossed = new Float32Array(count).fill(-1);
+      for (let i = 0; i < count; i++) {
+        const row = Math.floor(i / columns);
+        const dx = (i % columns + (row % 2 ? .75 : .25)) * pitch - cx;
+        const dy = (row + .5) * pitch - cy;
+        angleAt[i] = Math.floor((Math.atan2(dy, dx) / tau + .5) * profile.length) % profile.length;
+        distanceAt[i] = dx * dx + dy * dy;
+      }
+      let previousTime = 0, previousEdge = 0;
+      const previousProfile = new Float32Array(profile.length).fill(1);
+      function halftone(progress) {
+        if (!ink) return;
+        ink.setTransform(density, 0, 0, density, 0, 0);
+        ink.clearRect(0, 0, box.width, box.height);
+        const now = motion.currentTime;
+        const edge = ((start + (end - start) * progress) * .72) ** 2;
+        ink.fillStyle = "rgba(47,51,67,.32)";
+        ink.beginPath();
+        for (let i = 0; i < count; i++) {
+          if (crossed[i] < 0) {
+            const angle = angleAt[i];
+            const after = edge - distanceAt[i] * profile[angle];
+            if (after < 0) continue;
+            // Interpolate the crossing between paints so a slow frame
+            // doesn't stamp an entire strip of equally dark dots.
+            const before = Math.max(0, distanceAt[i] * previousProfile[angle] - previousEdge);
+            crossed[i] = previousTime + (now - previousTime) * before / (before + after || 1);
+          }
+          const age = now - crossed[i];
+          if (age >= 120) continue;
+          const row = Math.floor(i / columns);
+          const x = (i % columns + (row % 2 ? .75 : .25)) * pitch;
+          const y = (row + .5) * pitch;
+          const r = 1.65 * Math.min(1, (age + 4) / 20) * (1 - age / 120);
+          if (r < .25) continue;
+          ink.moveTo(x + r, y);
+          ink.arc(x, y, r, 0, tau);
+        }
+        ink.fill();
+        previousTime = now;
+        previousEdge = edge;
+        previousProfile.set(profile);
+      }
+      let last = -1;
+      function update() {
+        if (moving.get(layer) !== motion || document.hidden || reduceMotion?.matches ||
+            motion.playState === "idle" || motion.playState === "finished") return;
+        const progress = motion.effect.getComputedTiming().progress;
+        if (progress !== null && progress !== last) {
+          paint(progress);
+          halftone(progress);
+          last = progress;
+        }
+        requestAnimationFrame(update);
+      }
+      requestAnimationFrame(update);
+    };
+    return layer;
   }
 
-  function reveal() {
-    delete sweep.dataset.cover;
-    coveredAt = 0;
+  function clickPoint(event, target) {
+    if (event?.detail) return { x: event.clientX, y: event.clientY };
+    const rect = target.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
-  function finishSweep() {
-    if (!coveredAt) return;
-    clearTimeout(revealTimer);
-    revealTimer = setTimeout(reveal, Math.max(55, 172 - (performance.now() - coveredAt)));
+  async function coverChat(app, point) {
+    const current = sweep.dataset.cover ? Number(getComputedStyle(sweep).opacity) : 0;
+    moving.get(sweep)?.cancel();
+    if (ringTexture) {
+      moving.get(ringTexture)?.cancel();
+      ringTexture.screen.hidden = true;
+    }
+    sweep.dataset.app = app;
+    sweep.dataset.cover = "1";
+    // Start on the click, before either the grid paint or the round trip.
+    startWave(point);
+    if (current === 1) return;
+    // CSS keeps the grid opaque after the short animation and for the
+    // entire request, including a slow native list search. Give the browser
+    // an opaque paint before the remote client can receive the selection.
+    glide(sweep, [{ opacity: current }, { opacity: 1 }], 18, "ease-out");
+    const intro = moving.get(sweep);
+    try {
+      await intro.finished;
+    } catch {
+      return; // A hidden view or a motion preference change cancelled it.
+    }
+    if (!sweep.dataset.cover || document.hidden) return;
+    await new Promise(resolve => {
+      const done = () => {
+        document.removeEventListener("visibilitychange", done);
+        resolve();
+      };
+      document.addEventListener("visibilitychange", done, { once: true });
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    });
+  }
+
+  function revealChat() {
+    // Fit the fade into the running wave. If the native request took
+    // longer, release only the grid; never replay or freeze the ripple.
+    const elapsed = moving.get(ringTexture)?.currentTime ?? waveDuration;
+    const duration = Math.max(110, waveDuration - elapsed);
+    // The grid's opacity falls quadratically. The wave keeps accelerating
+    // through the final frame instead of easing to a stop at the far edge.
+    const accelerate = "cubic-bezier(.3333,0,.6667,.3333)";
+    glide(sweep, [
+      { opacity: 1 },
+      { opacity: 1, offset: .25, easing: accelerate },
+      { opacity: 0 }
+    ], duration, "linear");
+    const motion = moving.get(sweep);
+    motion.finished.then(() => {
+      if (!moving.has(sweep) || moving.get(sweep) === motion) delete sweep.dataset.cover;
+    }, () => {}); // A new click owns the layer after cancellation.
+  }
+
+  function startWave(point) {
+    ringTexture ||= ringPattern();
+    if (!ringTexture) return;
+    if (!ringTexture.isConnected) sweep.append(ringTexture, ringTexture.screen);
+    const box = frame.getBoundingClientRect();
+    // The optical centre stays under the pointer, even outside the clip.
+    // Only the portion that reaches the remote chat pane can be painted.
+    const radius = Math.hypot(Math.max(Math.abs(point.x - box.left), Math.abs(box.right - point.x)),
+                              Math.max(Math.abs(point.y - box.top), Math.abs(box.bottom - point.y)));
+    ringTexture.style.left = (point.x - box.left - ringSize / 2) + "px";
+    ringTexture.style.top = (point.y - box.top - ringSize / 2) + "px";
+    // The centre is under the pointer in the rail. Start with the crest
+    // just inside the clip so there is visible movement on the first paint.
+    const gap = Math.hypot(Math.max(0, box.left - point.x, point.x - box.right),
+                           Math.max(0, box.top - point.y, point.y - box.bottom));
+    const start = (gap + 12) / .79;
+    const end = Math.max(radius * 1.52, start + 1);
+    const scale = extent => "scale(" + (extent * 2 / ringSize) + ")";
+    glide(ringTexture, [
+      { transform: scale(start), opacity: 1 },
+      { transform: scale(end), opacity: 1 }
+    ], waveDuration, "cubic-bezier(.3333,.20,.6667,.5333)");
+    const wave = moving.get(ringTexture);
+    ringTexture.follow(wave, box, point, start, end);
+    wave.finished.then(() => {
+      if (!moving.has(ringTexture) || moving.get(ringTexture) === wave) ringTexture.screen.hidden = true;
+    }, () => {});
   }
 
   function paintedWidth(box) {
@@ -158,8 +377,8 @@
       const top = Math.max(0, previous.box.top - next.top);
       const bottom = Math.max(0, next.bottom - previous.box.bottom);
       glide(stack, [
-        { clipPath: "inset(" + top + "px " + Math.max(0, delta) + "px " + bottom + "px 0 round 0 21px 21px 0)" },
-        { clipPath: "inset(0 0px 0 0 round 0 21px 21px 0)" }
+        { clipPath: "inset(" + top + "px " + Math.max(0, delta) + "px " + bottom + "px 0 round 21px)" },
+        { clipPath: "inset(0 0px 0 0 round 21px)" }
       ], 245, "cubic-bezier(.18,.78,.24,1)");
     } else if (delta < 0) {
       // Only a solid, noninteractive backing trails the closing edge. No
@@ -191,12 +410,37 @@
   // A reconnect can briefly return the PIN page in place of a local icon.
   // Coalesce retries by platform, even if hundreds of rows were mounted.
   // Never request an external portrait URL or retry a malformed data URI.
+  function rememberPlatformIcon(event) {
+    const icon = event.target;
+    if (icon.tagName !== "IMG" || !icon.matches(".aggregate-platform, .aggregate-sources img")) return;
+    delete icon.dataset.unavailable;
+    const platform = /^(qq|wechat)-icon\.png(?:\?retry=[123])?$/.exec(icon.getAttribute("src"))?.[1];
+    if (!platform || platformIcons.has(platform) || !icon.naturalWidth) return;
+    // Two bundled badges only. Keep a decoded copy across re-authentication
+    // and virtual row mounts, without caching any contact image by name.
+    try {
+      const stamp = document.createElement("canvas");
+      stamp.width = stamp.height = 48;
+      stamp.getContext("2d").drawImage(icon, 0, 0, 48, 48);
+      const png = stamp.toDataURL("image/png");
+      platformIcons.set(platform, png);
+      for (const other of rail.querySelectorAll('img[data-unavailable="1"]')) {
+        if (other.getAttribute("src")?.startsWith(platform + "-icon.png")) other.src = png;
+      }
+    } catch { /* The original local asset and bounded retries remain available. */ }
+  }
+
   function retryPlatformIcon(event) {
     const image = event.target;
     if (image.tagName !== "IMG" || !image.matches(".aggregate-platform, .aggregate-sources img")) return;
     const src = image.getAttribute("src");
     const match = /^(?:wechat|qq)-icon\.png(?:\?retry=([123]))?$/.exec(src);
     if (!match) return;
+    const cached = platformIcons.get(src.split("-")[0]);
+    if (cached) {
+      image.src = cached;
+      return;
+    }
     image.dataset.unavailable = "1";
     const attempt = Number(match[1] || 0);
     if (attempt >= 3 || iconRetries.has(src)) return;
@@ -311,7 +555,7 @@
         item.unread === last.unread && item.muted === last.muted && item.pinned === last.pinned &&
         item.supplemental === last.supplemental && last.collection === item.collection) return;
     node.querySelector(".aggregate-chevron").hidden = !item.collection;
-    label(node, [platform, item.title, item.collection ? "收纳组" : "", item.pinned ? "置顶" : "", count ? count + " 条未读" : "", muted ? "免打扰" : "",
+    label(node, [platform, item.title, item.collection ? "原生入口" : "", item.pinned ? "置顶" : "", count ? count + " 条未读" : "", muted ? "免打扰" : "",
       item.supplemental ? "自动补读的会话，打开时需在原生列表中定位" : ""]
       .filter(Boolean).join(" · "));
     node.dataset.app = item.app;
@@ -327,7 +571,7 @@
       node.querySelector(".aggregate-chat-title").textContent = item.title;
     }
     const icon = node.querySelector(".aggregate-platform");
-    if (!last || item.app !== last.app) icon.src = item.app + "-icon.png";
+    if (!last || item.app !== last.app) icon.src = platformIcons.get(item.app) || item.app + "-icon.png";
     updatePortrait(node, item, last, fallback);
     node.querySelector(".aggregate-muted").hidden = !muted || count > 0;
     const badge = node.querySelector(".aggregate-unread");
@@ -378,11 +622,10 @@
       // A matching total is not evidence of a complete conversation list.
       const gap = kind === "partial" && total !== null && total > read;
       text = gap ? read + "/" + total : read + " 项";
-      if (kind === "partial" && !gap) text = read + " · 部分";
       detail = "当前列表可读 " + read + " 项";
       if (gap) detail += "，客户端列表声明 " + total + " 项";
       if (kind === "unknown") detail += "，总数未知";
-      detail += kind === "partial" ? "，部分会话未同步" : "，可能还有其他会话";
+      detail += "，可能还有其他会话";
     }
     const found = Number.isSafeInteger(coverage?.found) && coverage.found >= 0 ?
       "，已核对 " + coverage.found + " 项" : "";
@@ -480,7 +723,7 @@
   // A row always occupies its button plus bottom margin. The folded
   // avatar can shrink in a narrow viewport, so use the actual inner width.
   function rowPitch() {
-    return rail.dataset.folded === "1" && list.clientWidth ? Math.min(50, list.clientWidth) + 8 : 58;
+    return rail.dataset.folded === "1" && list.clientWidth ? Math.min(44, list.clientWidth) + 3 : 58;
   }
 
   function retain(row) {
@@ -635,7 +878,7 @@
     // The client may leave enough room only for avatars. Expand locally
     // over the stream in that case; the desktop geometry remains untouched.
     if (reserved >= 188 && window.innerWidth >= 560) drawer = false;
-    const edge = reserved < 65 || window.innerWidth < 560;
+    const edge = reserved < minRailWidth || window.innerWidth < 560;
     const overlay = edge || drawer;
     const compact = !overlay && reserved < 188;
     const oldFolded = rail.dataset.folded;
@@ -655,6 +898,10 @@
     rail.dataset.folded = folded ? "1" : "0";
     backdrop.hidden = !drawer;
     rail.style.setProperty("--rail-width", overlay ? "min(300px, 100vw - 36px)" : reserved + "px");
+    // Keep the noninteractive status socket on the folded column axis
+    // even when the stream is scaled independently of the WebView.
+    const foldedWidth = compact ? reserved : Math.round(reserved * 68 / 300);
+    rail.style.setProperty("--status-x", Math.min(32, Math.max(25, (foldedWidth - 4) / 2)) + "px");
     rail.style.setProperty("--rail-left", (edge ? 0 : Math.max(0, rect?.left || 0)) + "px");
     // This is a visual cutout only. Neither the canvas nor Selkies' input
     // overlay is transformed. Never cover a viewer, dialog or sign-in page.
@@ -789,7 +1036,7 @@
     if (!group) return;
     groupBar.dataset.app = group.app;
     const title = groupBar.querySelector("strong"), status = groupBar.querySelector("small");
-    const count = group.loading ? "" : String(group.rows.length) + (group.partial ? " · 部分" : "");
+    const count = group.loading ? "" : String(group.rows.length);
     if (title.textContent !== group.title) title.textContent = group.title;
     if (status.textContent !== count) status.textContent = count;
     const back = groupBar.querySelector("button");
@@ -820,6 +1067,9 @@
     rail.setAttribute("aria-busy", String(busy));
     const native = enabled && Object.hasOwn(apps, state.native) ? state.native : "";
     if (native || rail.hidden) {
+      moving.get(sweep)?.cancel();
+      if (ringTexture) moving.get(ringTexture)?.cancel();
+      delete sweep.dataset.cover;
       frame.hidden = backdrop.hidden = true;
       closeMenu();
     }
@@ -987,7 +1237,12 @@
     render();
     record("sync", started);
     if (alertsChanged) hooks?.unreadChanged?.();
-    if (changed && next.enabled) restorePlatformIcons();
+    if (changed && next.enabled) {
+      restorePlatformIcons();
+      if (!ringTexture && !reduceMotion?.matches) window.requestIdleCallback?.(() => {
+        if (state.enabled && !document.hidden && !reduceMotion?.matches) ringTexture ||= ringPattern();
+      });
+    }
     if (changed && wasReady && visible) {
       endMotion();
       glide(next.enabled ? stack : shell.querySelector("#selkies-bottom-action-dock"),
@@ -1016,7 +1271,7 @@
 
   // Serialize mutations. During a round trip retain only the latest choice,
   // but don't let a trailing interaction override an explicit exit request.
-  async function send(command, requested = performance.now()) {
+  async function send(command, point = null, requested = performance.now()) {
     if (busy) {
       if (pendingAction === "leave" || queued?.action === "leave") return;
       if (command.action === "open" && command.id === openingId && !navigation?.cancelled) {
@@ -1040,6 +1295,7 @@
       }
       queued = command;
       queuedAt = requested;
+      queuedPoint = point;
       if (command.action === "leave") {
         render();
         hooks.changed();
@@ -1068,10 +1324,11 @@
       navigation = { id: command.id, identity: { viewer, seq: ++sequence },
         controller: new AbortController() };
     }
-    // Off-screen searches may take seconds. Give those exactly one sweep
-    // on verified arrival, and start fast transitions with the dispatch.
-    const sweepOnArrival = locating || frame.hidden;
-    if (switching && !sweepOnArrival) sweepChat(destination);
+    const cover = switching && point && !frame.hidden && !document.hidden &&
+      !reduceMotion?.matches && typeof sweep.animate === "function";
+    if (openingId && !cover && !moving.has(sweep)) delete sweep.dataset.cover;
+    let reveal = false;
+
     if (locating && pending) {
       navigation ||= { id: command.id, cancelled: false };
       pending.node.setAttribute("aria-busy", "true");
@@ -1083,6 +1340,15 @@
     const expire = () => operation.controller.abort();
     if (operation?.controller) timeout.addEventListener("abort", expire, { once: true });
     try {
+      if (cover) {
+        await coverChat(destination, point);
+        // A newer choice during the cover has not sent a native click yet.
+        if (operation?.cancelled) return;
+        if (queued?.action === "open") {
+          samples.skipped++;
+          return;
+        }
+      }
       const receive = receiver();
       const response = await window.fetch(hooks.url, {
         method: "POST", credentials: "same-origin", cache: "no-store",
@@ -1101,7 +1367,8 @@
         const recoverable = ["locate_failed", "interrupted", "open_failed", "conversation_gone"].includes(result.error);
         hooks.notice(errors[result.error] || "无法切换模式，请检查服务端版本后重试", !recoverable);
       } else if (["open", "focus", "native", "launch"].includes(command.action)) {
-        const openedPage = command.action === "open" && result.opened_page === true;
+        const openedPage = command.action === "open" && (result.opened_page === true || result.native_only === true);
+        if (result.native_only) hooks.notice("会话入口已变化，已打开原生窗口，请在客户端中选择。");
         const arrived = result.aggregate.active === destination && (command.action !== "open" ||
           openedPage || result.aggregate.active_conversation === command.id);
         if (arrived && !openedPage && command.action !== "launch") {
@@ -1112,8 +1379,7 @@
             hooks.focusInput?.();
           }
         }
-        if (arrived && switching && sweepOnArrival && !queued &&
-            (openedPage || state.active_conversation === command.id)) sweepChat(destination);
+        reveal = cover && arrived && (openedPage || state.active_conversation === command.id);
         if (!openedPage || !state.group) drawer = false;
         if (command.action === "launch" && state.launching.includes(command.app)) {
           hooks.notice("正在启动" + apps[command.app]);
@@ -1148,9 +1414,15 @@
       busy = false;
       const followup = queued;
       queued = null;
-      if (followup && (state.enabled || followup.action === "enter")) send(followup, queuedAt);
+      if (cover && sweep.dataset.cover) {
+        if (reveal && !followup && !frame.hidden && !document.hidden && !reduceMotion?.matches) {
+          revealChat();
+        } else if (followup?.action !== "open") {
+          delete sweep.dataset.cover;
+        }
+      }
+      if (followup && (state.enabled || followup.action === "enter")) send(followup, queuedPoint, queuedAt);
       else {
-        finishSweep();
         if (command.action === "open" && rail.dataset.overlay === "0") rail.setAttribute("aria-busy", "false");
         else render();
         hooks.changed(command.action);
@@ -1231,9 +1503,10 @@
       choice.disabled = disabled;
       choice.innerHTML = svg(icon);
       choice.append(title);
-      choice.onclick = () => {
+      choice.onclick = event => {
+        const point = clickPoint(event, choice);
         closeMenu(true);
-        action();
+        action(point);
       };
       menu.appendChild(choice);
     };
@@ -1260,7 +1533,7 @@
       add("fold", "返回聚合", () => run("resume"));
     } else {
       if (item) {
-        add("chat", item.collection ? "进入收纳组" : item.unread ? "打开并阅读" : "打开会话", () => send({ action: "open", id: item.id }));
+        add("chat", item.collection ? "打开原生页面" : item.unread ? "打开并阅读" : "打开会话", point => send({ action: "open", id: item.id }, point));
         add("copy", "复制会话名称", () => copyText(item.title));
         add("copy", "复制消息摘要", () => copyText(item.preview), !item.preview);
         add("enter", "打开" + apps[item.app] + "原生列表", () => select(item.app, false));
@@ -1333,7 +1606,7 @@
         send({ action: "sidebar", expanded: action === "expand" });
       }
     } else if (action === "open") {
-      send({ action, id: target.dataset.conversation });
+      send({ action, id: target.dataset.conversation }, clickPoint(event, target));
     } else if (action === "group_back") {
       backToChats();
     } else if (action === "group_native" && state.group) {
@@ -1351,7 +1624,7 @@
         search.value = "";
         filterRows();
         revealRow(filtered.indexOf(row));
-        send({ action: "open", id: row.id });
+        send({ action: "open", id: row.id }, clickPoint(event, target));
       } else if (!state.group) {
         const pending = Object.keys(apps).filter(app => unread[app]);
         const app = pending.find(app => state.active !== app) || pending[0];
@@ -1429,7 +1702,8 @@
     frame.hidden = true;
     frame.setAttribute("aria-hidden", "true");
     sweep = document.createElement("div");
-    sweep.appendChild(document.createElement("i"));
+    sweep.id = "selkies-aggregate-ripple";
+    sweep.setAttribute("aria-hidden", "true");
     frame.appendChild(sweep);
     for (let i = 0; i < 4; i++) frame.appendChild(document.createElement("span"));
     document.body.appendChild(frame);
@@ -1458,7 +1732,8 @@
     rail.className = "allow-native-input";
     rail.setAttribute("aria-label", "聚合会话");
     rail.innerHTML = button("resume", "返回聚合", "返回聚合") + '<div class="aggregate-stack">' +
-      '<header>' + button("fold", "收起侧栏", svg("fold")) + button("expand", "展开侧栏", svg("expand")) +
+      '<span class="aggregate-status-slot" aria-hidden="true"></span>' +
+      '<header>' + button("fold", "SNSBOX · 收起侧栏", snsbox) + button("expand", "展开侧栏", snsbox) +
       '<label class="aggregate-search-field">' + svg("search") +
       '<input class="aggregate-search allow-native-input" type="search" placeholder="搜索" ' +
       'autocomplete="off" autocorrect="off" spellcheck="false" aria-label="搜索会话"></label>' +
@@ -1509,9 +1784,7 @@
     }
     rail.addEventListener("click", handleClick);
     rail.addEventListener("error", retryPlatformIcon, true);
-    rail.addEventListener("load", event => {
-      if (event.target.dataset?.unavailable) delete event.target.dataset.unavailable;
-    }, true);
+    rail.addEventListener("load", rememberPlatformIcon, true);
     rail.addEventListener("keydown", handleKeys);
     // Intercept the browser Back button only inside an active collection.
     // Keep the corresponding release local even if a fast reply already arrived.
@@ -1587,7 +1860,7 @@
       // A drawer or a missing viewer cannot safely conceal the native list.
       return visible && !busy && !document.hidden && state.enabled && !state.native &&
         rail && !rail.hidden && rail.dataset.overlay === "0" &&
-        rail.getBoundingClientRect().width >= 65 ? state.active : "";
+        rail.getBoundingClientRect().width >= minRailWidth ? state.active : "";
     },
     get revision() { return needPictures ? -1 : state.revision; },
     visibleRows(limit) {

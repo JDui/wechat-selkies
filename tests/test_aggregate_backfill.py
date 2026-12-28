@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "root" / "scripts")
 
 import test_aggregate_index as atspi
 from aggregate_accessibility import AccessibleChats
-from aggregate_avatars import _looks_painted, AvatarCache
+from aggregate_avatars import _avatar, _looks_painted, _qq_icon_columns, AvatarCache
 from aggregate_index import Source
 from aggregate_paging import collect, fingerprint, locate
 from aggregate_session import AggregateSession
@@ -113,6 +113,17 @@ class AggregateBackfillTests(unittest.TestCase):
     def collect_from(self, provider):
         initial = provider.page(APP, PID)
         return collect(provider, APP, PID, initial, provider.can_read, Mock())
+
+    def test_qq_avatar_column_needs_two_agreeing_cells_and_a_visible_icon(self):
+        listing = (60, 5, 224, 260)
+        rows = [dict(qq_contact=True, showing=True, rect=(60, y, 224, 60),
+                     avatar_rect=(70, y + 10, 40, 40)) for y in (0, 60, 120)]
+        self.assertEqual(_avatar(rows[0], listing), (70, 10, 40, 40))
+        self.assertIsNone(_avatar(rows[0], (60, 12, 224, 240)))
+        self.assertFalse(_qq_icon_columns(rows[:1], listing))
+        self.assertEqual(_qq_icon_columns(rows, listing), {(60, 224, 60): (10, 10, 40, 40)})
+        rows[2]["avatar_rect"] = (74, 130, 40, 40)
+        self.assertFalse(_qq_icon_columns(rows, listing))
 
     def test_painted_filter_keeps_a_two_color_icon_but_not_a_fill_or_separator(self):
         white, dark = b"\xff\xff\xff\x00", b"\x18\x18\x18\x00"
@@ -493,6 +504,20 @@ class AggregateBackfillSessionTests(unittest.TestCase):
             lambda state: state["coverage"][APP].get("backfill") == "supplemented",
             covered="wechat",
         )
+
+    def test_qq_backfill_includes_verified_supplementary_portraits(self):
+        self.provider.verify_avatars = lambda app, pid, rows: {row["key"] for row in rows}
+        def capture(app, pid, xid, rows, rect, **kwargs):
+            if app == APP and rows[0]["position"] > 1:
+                return {rows[-1]["key"]: "picture-" + str(rows[-1]["position"])}
+            return {}
+        self.avatars.augment.side_effect = capture
+        self.start_backfill()
+        result = self.finish_backfill()
+        photos = {row["title"]: row.get("avatar") for row in result["conversations"]}
+        self.assertEqual(photos["Conversation 23"], "picture-23")
+        self.assertIsNone(photos["Conversation 12"])
+        self.assertEqual(self.provider.start, 0)
 
     def test_only_explicit_refresh_invalidates_the_avatar_cache(self):
         self.assertTrue(self.mode.command({"action": "enter"})["ok"])

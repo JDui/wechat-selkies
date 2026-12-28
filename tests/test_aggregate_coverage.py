@@ -225,7 +225,7 @@ class AggregateNativeModeTests(unittest.TestCase):
         resumed = self.command("resume")
         self.assertEqual(resumed["native"], "")
         self.assertFalse(resumed["expanded"])
-        self.assertEqual(resumed["inset"], 88 / 1280)
+        self.assertEqual(resumed["inset"], 68 / 1280)
 
         self.command("native", app="wechat")
         left = self.command("leave")

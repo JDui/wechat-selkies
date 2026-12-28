@@ -78,6 +78,7 @@ async function run() {
       if (/^selkies-[a-z-]+\.(js|css)$/.test(file)) return route.fulfill({
         contentType: file.endsWith("js") ? "application/javascript" : "text/css",
         body: fs.readFileSync(path.join(root, file)) });
+      if (file === "qq-icon.png" && url.searchParams.has("retry")) return route.fulfill({ status: 503, body: "" });
       if (file.endsWith("icon.png")) return route.fulfill({ contentType: "image/svg+xml",
         body: icon.replace("COLOR", file.startsWith("qq") ? "#2462dc" : "#00ae68") });
       if (file.endsWith("/dock-download/geometry")) {
@@ -93,8 +94,8 @@ async function run() {
         if (cmd.action === "open") {
           if (lag) await new Promise(resolve => setTimeout(resolve, lag));
           const item = state.conversations.find(row => row.id === cmd.id);
-          if (item.title === "群助手") {
-            state.active = "qq";
+          if (item.title === "群助手" || item.title === "公众号") {
+            state.native = state.active = item.app;
             state.active_conversation = "";
             state.revision++;
             return route.fulfill({ json: { ok: true, opened_page: true, aggregate: state } });
@@ -105,7 +106,7 @@ async function run() {
         }
         if (cmd.action === "sidebar") {
           state.expanded = cmd.expanded;
-          state.inset = (cmd.expanded ? 300 : 88) / 1280;
+          state.inset = (cmd.expanded ? 300 : 68) / 1280;
         }
         if (cmd.action === "native") state.native = state.active = cmd.app;
         if (cmd.action === "resume") state.native = "";
@@ -166,6 +167,20 @@ async function run() {
     const initial = await layout();
     assert(initial.lines && initial.aligned && initial.status > 100 && initial.left === 0);
     assert.equal(initial.frame, initial.railWidth);
+    const statusSlot = await page.locator(".aggregate-status-slot").boundingBox();
+    const foldControl = await page.locator(action("fold")).boundingBox();
+    const searchField = await page.locator(".aggregate-search-field").boundingBox();
+    const leftGap = foldControl.x - (statusSlot.x + statusSlot.width);
+    const rightGap = searchField.x - (foldControl.x + foldControl.width);
+    assert(leftGap >= 2 && Math.abs(leftGap - rightGap) < .5);
+    for (const selector of [action("fold") + " .aggregate-brand", ".aggregate-search-field", action("settings")]) {
+      const bounds = await page.locator(selector).boundingBox();
+      assert.equal(bounds.y + bounds.height / 2, 29);
+    }
+    const stack = page.locator("#selkies-aggregate-rail .aggregate-stack");
+    assert.equal(await stack.evaluate(node => getComputedStyle(node).borderRadius), "21px");
+    assert.equal(initial.frame - await stack.evaluate(node => node.getBoundingClientRect().right), 4);
+    assert.equal(await page.textContent('.aggregate-sources [data-app="qq"] small'), "5 项");
     await screenshot("wide");
     const refreshDock = async () => {
       const pending = page.waitForResponse(response => response.url().endsWith("/dock-download/geometry"));
@@ -263,7 +278,7 @@ async function run() {
     assert.equal(await page.locator(action("qq")).evaluate(node => getComputedStyle(node, "::after").backgroundColor),
       "rgb(133, 137, 144)");
     assert.equal(await page.getAttribute(action("wechat"), "data-unread"), "1");
-    assert.equal(await page.getAttribute("#selkies-aggregate-frame > div", "data-app"), "qq");
+    assert.equal(await page.getAttribute("#selkies-aggregate-ripple", "data-app"), "qq");
     await next.click();
     await page.waitForSelector(chat(2) + '[aria-pressed="true"]');
     assert.equal(await page.getAttribute(action("wechat"), "data-unread"), "1");
@@ -276,20 +291,35 @@ async function run() {
 
     // A QQ page can open without selecting a conversation. Preserve the
     // unread badge, leave the keyboard alone and clear the pending indicator.
-    await sync({ protocol: 2, conversations: [{ ...rows[1], id: "page", title: "群助手", unread: 3 }, ...rows] });
     const earlier = await page.evaluate(() => window.aggregateEffects.splice(0));
     assert(earlier.some(([name, message]) => name === "notice" && /未确认切换/.test(message)));
     assert(earlier.some(([name]) => name === "acknowledge"));
-    await page.click(chat("page"));
-    await page.waitForFunction(() => !window.selkiesAggregate.busy);
-    assert.equal(commands.at(-1).id, "page");
-    assert.equal(await page.getAttribute(chat("page"), "data-opening"), null);
-    assert.equal(await page.getAttribute(chat("page"), "aria-pressed"), "false");
-    assert.equal(await page.textContent(chat("page") + " .aggregate-unread"), "3");
-    assert.notEqual(await page.evaluate(() => document.activeElement.id), "keyboard-input-assist");
-    assert.deepEqual(await page.evaluate(() => window.aggregateEffects), []);
-    assert(!await failure.isVisible());
+    for (const [title, row] of [["群助手", rows[1]], ["公众号", rows[0]]]) {
+      await sync({ protocol: 2, conversations: [{ ...row, id: "page", title, unread: 3 }, ...rows] });
+      await page.click(chat("page"));
+      await page.waitForFunction(() => !window.selkiesAggregate.busy);
+      assert.equal(commands.at(-1).id, "page");
+      await page.waitForSelector(action("resume"));
+      assert(!await visible("#selkies-aggregate-frame"));
+      await page.click(action("resume"));
+      await page.waitForSelector(chat("page"));
+      assert.equal(await page.getAttribute(chat("page"), "data-opening"), null);
+      assert.equal(await page.getAttribute(chat("page"), "aria-pressed"), "false");
+      assert.equal(await page.textContent(chat("page") + " .aggregate-unread"), "3");
+      assert.notEqual(await page.evaluate(() => document.activeElement.id), "keyboard-input-assist");
+      assert.deepEqual(await page.evaluate(() => window.aggregateEffects), []);
+      assert(!await failure.isVisible());
+    }
     await sync({ conversations: rows, active: "wechat", active_conversation: "0", protocol: 1 });
+
+    // Reconnecting can briefly serve a PIN page at the platform icon URL.
+    // Reuse the already verified local badge even if its network retry fails.
+    const badge = page.locator(chat(1) + " .aggregate-platform");
+    await badge.evaluate(node => { node.src = "qq-icon.png?retry=3"; });
+    await page.waitForFunction(selector => {
+      const node = document.querySelector(selector);
+      return node.src.startsWith("data:image/png") && node.naturalWidth === 48;
+    }, chat(1) + " .aggregate-platform");
 
     // A recycled or broken picture must not replace a valid, decoded image.
     // Generate two synthetic data URIs locally, never contact an avatar host.
@@ -369,6 +399,22 @@ async function run() {
     });
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-selkies-pointer")), false);
 
+    // Check the actual dispatch boundary rather than a later network event.
+    await page.evaluate(() => {
+      const fetch = window.fetch;
+      window.coverAtDispatch = [];
+      window.fetch = function (url, options) {
+        if (String(url).endsWith("/aggregate") && options?.body && JSON.parse(options.body).action === "open") {
+          const veil = document.getElementById("selkies-aggregate-ripple");
+          const wave = veil.querySelector("span")?.getAnimations()[0];
+          window.coverAtDispatch.push(veil.getBoundingClientRect().width > 0 && getComputedStyle(veil).opacity === "1" &&
+            wave?.effect.getTiming().duration === 390 && wave.playState === "running" &&
+            !document.querySelector("#selkies-aggregate-exposure"));
+        }
+        return fetch.call(this, url, options);
+      };
+    });
+    const burstStart = commands.length;
     lag = 105;
     await page.evaluate(() => {
       const frames = [];
@@ -384,28 +430,92 @@ async function run() {
       });
       for (const id of [1, 2, 3, 2]) document.querySelector('[data-conversation="' + id + '"]').click();
     });
-    await page.waitForSelector('#selkies-aggregate-frame > div[data-cover][data-app="qq"]');
-    await page.waitForSelector('#selkies-aggregate-frame > div[data-cover][data-app="wechat"]');
+    await page.waitForSelector('#selkies-aggregate-ripple[data-cover][data-app="qq"]');
+    await page.waitForSelector('#selkies-aggregate-ripple[data-cover][data-app="wechat"]');
     await page.waitForFunction(() => !window.selkiesAggregate.busy);
-    assert.deepEqual(commands.slice(-2).map(c => c.id), ["1", "2"]);
+    assert.deepEqual(commands.slice(burstStart).map(c => c.id), ["2"]);
+    assert.equal(await page.locator("#selkies-aggregate-ripple > span").count(), 1);
     assert(await visible(chat(2) + '[aria-pressed="true"]'));
-    await page.waitForFunction(() => !document.querySelector("#selkies-aggregate-frame > div").dataset.cover);
+    await page.waitForFunction(() => !document.querySelector("#selkies-aggregate-ripple").dataset.cover);
     const timings = await page.evaluate(() => window.switchTimings);
     console.log("Synthetic rapid-switch rAF intervals in ms", timings);
     lag = 0;
+    // The clipped wave keeps its optical centre on the row while the grid
+    // covers the chat and fades away. Neither layer may overlap the rail.
+    for (const [id, dx, dy] of [[1, 36, 18], [2, 197, 32]]) {
+      const rect = await page.locator(chat(id)).boundingBox();
+      const x = Math.round(rect.x + dx), y = Math.round(rect.y + dy);
+      await page.mouse.click(x, y);
+      await page.waitForFunction(() => !window.selkiesAggregate.busy);
+      const { dimensions, opacity, clipped, tiled, belowRail, bands } = await page.locator(
+        "#selkies-aggregate-ripple > span").evaluate(node => {
+        const veil = node.parentElement, frame = veil.parentElement;
+        const rail = document.querySelector("#selkies-aggregate-rail");
+        const [fade] = veil.getAnimations(), [motion] = node.getAnimations();
+        fade.pause();
+        motion.pause();
+        const opacity = [];
+        const dimensions = [.20, .39, .58, .77, .97].map(fraction => {
+          fade.currentTime = fade.effect.getTiming().duration * fraction;
+          motion.currentTime = motion.effect.getTiming().duration * fraction;
+          opacity.push(Number(getComputedStyle(veil).opacity));
+          const r = node.getBoundingClientRect();
+          return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height];
+        });
+        const clip = veil.getBoundingClientRect(), bounds = frame.getBoundingClientRect();
+        const clipped = frame.id === "selkies-aggregate-frame" && clip.left >= rail.getBoundingClientRect().right &&
+          clip.left === bounds.left && clip.right === bounds.right && getComputedStyle(veil).overflow === "hidden";
+        const belowRail = Number(getComputedStyle(frame).zIndex) < Number(getComputedStyle(rail).zIndex);
+        const tiled = getComputedStyle(veil).backgroundImage === getComputedStyle(rail).backgroundImage &&
+          getComputedStyle(veil).backgroundColor === getComputedStyle(rail).backgroundColor;
+        const canvas = node.shadowRoot.querySelector("canvas"), mid = canvas.width / 2;
+        const data = canvas.getContext("2d").getImageData(mid, mid, mid, 1).data;
+        let bands = 0, visible = false;
+        for (let i = 3; i < data.length; i += 4) {
+          if (!visible && data[i] > 8) bands++;
+          visible = data[i] > 8;
+        }
+        motion.finish();
+        fade.finish();
+        return { dimensions, opacity, clipped, tiled, belowRail, bands };
+      });
+      assert(clipped && belowRail && tiled);
+      assert.equal(bands, 1);
+      assert.equal(opacity[0], 1);
+      assert(opacity[4] < .11);
+      for (let i = 2; i < opacity.length; i++) {
+        assert(opacity[i - 1] - opacity[i] > opacity[i - 2] - opacity[i - 1]);
+        assert(dimensions[i][2] - dimensions[i - 1][2] > dimensions[i - 1][2] - dimensions[i - 2][2]);
+      }
+      let previous = 0;
+      for (const [cx, cy, width, height] of dimensions) {
+        assert(Math.abs(cx - x) < 1 && Math.abs(cy - y) < 1);
+        assert(Math.abs(width - height) < 1 && width > previous);
+        previous = width;
+      }
+      await page.waitForSelector(chat(id) + '[aria-pressed="true"]');
+      await page.waitForFunction(() => !window.selkiesAggregate.busy);
+    }
+    assert.deepEqual(await page.evaluate(() => window.coverAtDispatch), [true, true, true]);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.click(chat(3));
     await page.waitForSelector(chat(3) + '[aria-pressed="true"]');
-    assert.equal(await page.locator("#selkies-aggregate-frame > div").evaluate(node => node.getAnimations().length), 0);
+    assert.equal(await page.locator("#selkies-aggregate-ripple").evaluate(node => node.getAnimations({ subtree: true }).length), 0);
     await page.click(action("qq"));
     await page.waitForSelector(action("resume"));
     assert(!await visible("#selkies-aggregate-frame"));
     await page.click(action("resume"));
     await page.waitForSelector(chat(1));
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await sync({ inset: 88 / 1280, expanded: false });
+    await sync({ inset: 68 / 1280, expanded: false });
     assert((await layout()).lines);
     assert((await page.locator(action("expand")).boundingBox()).y >= 46);
+    await page.waitForFunction(() => !document.querySelector(".aggregate-stack").getAnimations().length);
+    for (const selector of [".aggregate-status-slot", action("expand"), action("settings"), chat(0) + " .aggregate-avatar", action("refresh")]) {
+      const b = await page.locator(selector).boundingBox();
+      assert(Math.abs(b.x + b.width / 2 - 32) < .6, selector + " off folded axis");
+    }
+    assert.equal((await page.locator(chat(1)).boundingBox()).y - (await page.locator(chat(0)).boundingBox()).y, 47);
     await screenshot("folded");
     await sync({ active: "other", inset: 0 });
     assert(!await visible("#selkies-aggregate-frame"));

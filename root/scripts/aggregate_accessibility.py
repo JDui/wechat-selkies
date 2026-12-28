@@ -645,6 +645,8 @@ class _Tree:
         # QQ's item__info can put the clock before the name. Remember which
         # text is in the header, separately from the summary and avatar.
         qq_item = app == "qq" and "recent-contact-item" in _identifier(attrs).split()
+        if qq_item:
+            row["qq_contact"] = True
         todo = [(p, 0, False, False, False) for p in reversed(children)]
         seen = set()
         while todo and len(seen) < 48 and len(parts) < 20:
@@ -1252,7 +1254,9 @@ class AccessibleChats:
                 # of its existing 2 s budget on a slow call. Activations keep
                 # their short per-call deadline and never retry an action.
                 tree.call_limit_ms = 800 if paging else 1200
-                tree.read_decorations = not paging
+                # QQ's virtual web rows expose the avatar only while mounted.
+                # Keep those bounds for the verified page capture callback.
+                tree.read_decorations = not paging or app == "qq"
                 # Publish only complete immutable path maps. Interactive reads
                 # can still revalidate the previous map on a separate _Tree.
                 old = self._lists.get(app)
@@ -1273,7 +1277,7 @@ class AccessibleChats:
                 result["handle"] = (tree.name, listing, frame)
                 result["list_rect"] = tree.rect(listing)
                 result["frame_rect"] = tree.rect(frame) if frame else None
-                if (not paging and result["list_rect"] and result["frame_rect"]
+                if (tree.read_decorations and result["list_rect"] and result["frame_rect"]
                         and (app == "qq" or result["list_rect"][3] > result["frame_rect"][3])):
                     result["avatar_viewport"] = tree.viewport(listing, frame)
                 result["navigation_width"] = tree.navigation_width(
@@ -1653,6 +1657,12 @@ class AccessibleChats:
                 previous = getattr(guard, "previous_page", "")
                 leaving = ""
                 names = getattr(guard, "collection", None)
+                # A native handoff validates the parent and sends one action.
+                # Never inspect the sublist, treat a stale selection as success,
+                # or wait for a heading which some builds never expose.
+                native_page = getattr(guard, "native_page", False)
+                if native_page:
+                    names = page_title = previous = ""
                 if names:
                     from aggregate_groups import find_surface
                     box, outer = tree.rect(listing), tree.rect(frame)
@@ -1674,7 +1684,7 @@ class AccessibleChats:
                         leaving = previous
                     if visible is not False:
                         page_title = ""
-                if (selected and not preset and not leaving and not getattr(guard, "reopen", False)
+                if (selected and not native_page and not preset and not leaving and not getattr(guard, "reopen", False)
                         and not (names and previous in names)):
                     return confirmed()
 
@@ -1713,6 +1723,8 @@ class AccessibleChats:
                         return False
                 else:
                     return False
+                if native_page:
+                    return OpenedPage() if not cancelled() else False
                 # Renderer state can arrive after the physical click. Give
                 # these read-only checks their own deadline; a delayed reply
                 # must never result in a second click or action.

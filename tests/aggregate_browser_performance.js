@@ -41,13 +41,15 @@ async function exercise({ page, sync, state, chat, commands, setLag, setFailure 
   await page.waitForTimeout(220);
   assert(await page.locator(".aggregate-search").evaluate(n => n === document.activeElement));
   setLag(250);
+  const beforeBurst = commands.length;
   await page.evaluate(() => {
     for (const id of [2, 3, 4, 5]) document.querySelector('[data-conversation="' + id + '"]').click();
   });
   await idle();
-  const recent = commands.filter(c => c.action === "open").slice(-2);
-  assert.deepEqual(recent.map(c => c.id), ["2", "5"]);
-  assert(recent[1].seq > recent[0].seq && recent[1].viewer === recent[0].viewer);
+  const recent = commands.slice(beforeBurst).filter(c => c.action === "open");
+  assert.deepEqual(recent.map(c => c.id), ["5"]);
+  const previous = commands.slice(0, beforeBurst).filter(c => c.action === "open").at(-1);
+  assert(recent[0].seq > previous.seq && recent[0].viewer === previous.viewer);
   assert.equal(await focused(), "keyboard-input-assist");
   assert.equal(await page.getAttribute(chat(5), "aria-pressed"), "true");
   setLag(0);
@@ -75,7 +77,7 @@ async function exercise({ page, sync, state, chat, commands, setLag, setFailure 
   await page.fill(".aggregate-search", "会话 986");
   assert.equal(await page.locator(".aggregate-chat:visible").count(), 1);
   await page.keyboard.press("Escape");
-  await sync({ conversations: records, expanded: false, inset: 88 / 1280 });
+  await sync({ conversations: records, expanded: false, inset: 68 / 1280 });
   await list.evaluate(n => n.scrollTop = n.scrollHeight);
   await page.waitForSelector(chat(999));
   const last = await page.locator(chat(999)).boundingBox();

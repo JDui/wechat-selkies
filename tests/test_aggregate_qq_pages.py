@@ -45,6 +45,7 @@ class QQPageTests(unittest.TestCase):
         self.windows.apply.side_effect = lambda *args, **kwargs: self.snapshot.copy()
         self.provider = AccessibleChats()
         self.mode = AggregateSession(self.windows, provider=self.provider)
+        self.mode._nested_groups = True  # Exercise the optional nested navigation path.
         self.mode._observe(self.snapshot)
         self.source = self.mode._chats.sources["qq"]
         self.enterContext(patch.object(self.provider, "_tree", return_value=self.tree))
@@ -66,6 +67,14 @@ class QQPageTests(unittest.TestCase):
         self.mode._observe(self.snapshot)
         self.token = self.source.rows[fixture.OWNER + self.tree.entry]["id"]
         return self.mode.command(dict(action="open", id=self.token, viewer="v" * 16, seq=seq, focus_input=True))
+
+    def test_native_header_without_child_list(self):
+        self.mode._nested_groups = False
+        result = self.open()
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(result["aggregate"]["native"], "qq")
+        self.click.assert_called_once()
+        self.ack.assert_not_called()
 
     def test_group_assistant_opened_without_a_selected_row(self):
         result = self.open()

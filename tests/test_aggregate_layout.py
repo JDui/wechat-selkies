@@ -45,7 +45,7 @@ class MainWindowGeometryTests(unittest.TestCase):
     def test_lift_chat_and_recover_full_height_on_return_to_native_list(self):
         self.assertEqual(self.apply("wechat"), (10, -34, 1270, 754))
         self.assertEqual(self.apply("wechat", width=0, inset=0), (0, 0, 1280, 720))
-        self.assertEqual(self.apply("qq", inset=88), (-202, -32, 1482, 752))
+        self.assertEqual(self.apply("qq", inset=68), (-222, -32, 1502, 752))
         self.assertEqual(self.apply("qq", width=0, fixed=(380, 460)), (600, 130, 380, 460))
         self.assertEqual(self.apply("qq", fixed=(950, 720))[1:], (-32, 950, 720))
 

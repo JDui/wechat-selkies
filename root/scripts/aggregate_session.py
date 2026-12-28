@@ -75,6 +75,10 @@ class AggregateSession:
         self._layout_pending = False
         self._turn_after = 0
         self._paint_after = 0
+        self._paint_deadlines = {}
+        self._unchanged = {}
+        self._nested_groups = os.getenv("SELKIES_AGGREGATE_NESTED_GROUPS", "false").lower() in {
+            "yes", "on", "true", "1"}
         self._foreground_until = 0
         self._window_events = 0
         self._source_reads = 0
@@ -213,7 +217,7 @@ class AggregateSession:
                     return
                 self._layout_pending = True
             else:
-                if app in self._dirty:
+                if self._native or app in self._dirty:
                     return
                 self._dirty.add(app)
             self._window_events += 1
@@ -297,7 +301,8 @@ class AggregateSession:
                 urgent = self._notice != self._consumed
                 due = self._next_scan
                 if self._dirty:
-                    due = min(due, self._paint_after)
+                    due = min(due, max(self._paint_after, min(
+                        self._paint_deadlines.get(app, 0) for app in self._dirty)))
                 if self._layout_pending or urgent:
                     due = now
                 if self._scanning and not self._layout_pending:
@@ -384,7 +389,7 @@ class AggregateSession:
         width = snapshot["width"]
         if self._native or width < 560:
             return 0
-        return 300 if self._expanded and width >= 860 else 88
+        return 300 if self._expanded and width >= 860 else 68
 
     def _apply(self, snapshot, app, **options):
         if "covered" in snapshot:
@@ -402,6 +407,7 @@ class AggregateSession:
                              or self._native_owner != identity(snapshot, self._native)
                              or snapshot["active"] in APPS and snapshot["active"] != self._native):
             self._native, self._native_owner = "", None
+            self._next_scan = 0
             self._last_layout_key = None
         target = next((a for a in (app, snapshot["active"], self._selected, *available)
                        if a in available), None)
@@ -507,7 +513,8 @@ class AggregateSession:
 
             began = time.monotonic()
             try:
-                images = page_cache.augment(app, pid, xid, page["rows"], rect, verify=check_rows)
+                images = page_cache.augment(app, pid, xid, page["rows"], rect,
+                                            verify=check_rows, foreground=app == active)
             finally:
                 avatar_seconds -= time.monotonic() - began
             for row in page["rows"]:
@@ -522,7 +529,7 @@ class AggregateSession:
         status, result = "paused", {}
         try:
             result = collect(self._pager, app, source.identity[0], initial, allowed, progress,
-                             on_page=capture_page if app == "wechat" else None)
+                             on_page=capture_page)
             if result["status"] != "interrupted" and allowed():
                 status = result["status"]
         except Exception:
@@ -559,7 +566,20 @@ class AggregateSession:
             full = now >= self._next_scan
             if self._scanning or (not full and not urgent and (not self._dirty or now < self._paint_after)):
                 return
-            dirty, self._dirty = self._dirty, set()
+            if self._native:
+                # Only the return tab is visible. Preserve the parent index
+                # while the native client owns its list, including subpages.
+                self._dirty.clear()
+                self._consumed = self._notice
+                self._next_scan = now + 8
+                return
+            if full or urgent:
+                dirty, self._dirty = self._dirty, set()
+            else:
+                dirty = {app for app in self._dirty if now >= self._paint_deadlines.get(app, 0)}
+                if not dirty:
+                    return
+                self._dirty.difference_update(dirty)
             self._consumed = self._notice
         # Reading one signalled app must not push back the other app's
         # safety scan. Identical paint bursts are limited independently.
@@ -661,7 +681,7 @@ class AggregateSession:
                 with self._lock:
                     if index is not self._chats or index.sources.get(app) is not source:
                         return
-                    if self._locating == app or self._parent_paused(app):
+                    if self._native or self._locating == app or self._parent_paused(app):
                         continue
                     epoch = self._open_epoch
                     pid, xid = source.identity
@@ -699,7 +719,18 @@ class AggregateSession:
                             or (app != "qq" and app in snapshot.get("fixed", ()))):
                         continue
                     frame = snapshot.get("frames", {}).get(app)
+                    version = source.version
                     source.replace(app, read, frame, pictures)
+                    # Electron may repaint an unchanged list on every caret
+                    # blink. Back off only that client's paint hints. Real
+                    # notifications, user actions and safety scans bypass it.
+                    stable = (source.version == version and source.width and source.rows
+                              and read.get("rows") and not source.page.get("pending"))
+                    repeats = min(6, self._unchanged.get(app, 0) + 1) if stable else 0
+                    self._unchanged[app] = repeats
+                    delay = (0, 0, .7, 1.1, 1.6, 2.2, 3.0)[repeats]
+                    with self._signal:
+                        self._paint_deadlines[app] = time.monotonic() + delay
                     self._arrange(snapshot, passive=True)
         except Exception:
             # D-Bus or X11 can disappear on restart. Never log row content.
@@ -822,6 +853,8 @@ class AggregateSession:
             self._watch = None
         with self._signal:
             self._dirty.clear()
+            self._paint_deadlines.clear()
+            self._unchanged.clear()
             self._consumed = self._notice
             self._layout_pending = False
             self._turn_after = self._paint_after = self._foreground_until = 0
@@ -1113,6 +1146,10 @@ class AggregateSession:
             guard.page_title = item["title"] if item["title"] in QQ_PAGES else guard.collection[0]
             if callable(getattr(type(self._windows), "qq_page_window", None)):
                 guard.page_window = lambda: self._windows.qq_page_window(source.identity, guard.page_title)
+        # Decide before input: a category may immediately replace the
+        # recent list, without a selected chat or an accessible page title.
+        guard.native_page = not self._nested_groups and bool(
+            getattr(guard, "collection", None) or getattr(guard, "page_title", ""))
         if not group and app == "wechat" and not fixed and not provider and not duplicate:
             # A successful selection can clear mentions or change the snippet.
             # Relax only *after* native selection of the verified same row.
@@ -1147,6 +1184,12 @@ class AggregateSession:
         finally:
             live = self._windows.inspect()
             page = result if isinstance(result, OpenedPage) else None
+            if guard.native_page and page and not page.xid and live["active"] == "other":
+                # A separate, verified QQ window keeps its own geometry.
+                popup = getattr(guard, "page_window", None)
+                xid = popup and popup()
+                if xid:
+                    page = OpenedPage(xid)
             if page and page.xid:
                 ok = (live["active"] == "other" and live.get("active_id") == page.xid
                       and identity(live, app) == source.identity and not live.get("blocking")
@@ -1154,7 +1197,13 @@ class AggregateSession:
             else:
                 ok = bool(result and matches(live) and not intent.is_set())
             self._last_layout_key = None
-            if ok:
+            if guard.native_page and not page and matches(live) and not intent.is_set():
+                # If the row was recycled before input, never retry at a
+                # stale point. Expose the verified native window for selection.
+                self._destination = None
+                ok = not self._native_view(live, app)
+                intent.native_only = ok
+            elif ok:
                 if page:
                     # Opening a collection says nothing about the individual
                     # chats inside it. It is never a verified drop target.
@@ -1162,7 +1211,7 @@ class AggregateSession:
                     source.opened_page = "" if page.xid else getattr(guard, "page_title", item["title"])
                     source.selected = ""
                     self._destination = None
-                    if page.surface:
+                    if page.surface and self._nested_groups:
                         from aggregate_groups import NativeGroup
                         opened = NativeGroup(provider or self._provider, app, source.identity, item,
                                              guard.collection, page.surface)
@@ -1194,6 +1243,10 @@ class AggregateSession:
                 if page and page.xid:
                     # An independent page owns focus. Leave its geometry alone.
                     self._observe(live)
+                elif page and not self._nested_groups:
+                    # The guarded action was delivered. Reveal the native
+                    # client without enumerating or acknowledging its children.
+                    ok = not self._native_view(live, app)
                 elif navigation_width == self._inset(live) and aligned(live):
                     self._last_layout_key = self._layout_key(live, app, source.width)
                     self._observe(live)
@@ -1291,6 +1344,7 @@ class AggregateSession:
                     self._arrange(live, passive=True)
                     return "focus_failed"
                 self._native, self._native_owner = app, owner
+                self._next_scan = time.monotonic() + 8
                 self._observe(live)
             else:
                 self._native, self._native_owner = "", None
@@ -1412,7 +1466,9 @@ class AggregateSession:
             else:
                 error = "invalid_request"
             response = {"ok": not error, "aggregate": self._state, "error": error}
-            if not error and getattr(intent, "opened_page", False):
+            if not error and getattr(intent, "native_only", False):
+                response["native_only"] = True
+            elif not error and getattr(intent, "opened_page", False):
                 response["opened_page"] = True
             first = self._scan_ready if not error and action in ("enter", "refresh") else None
         # Let the first paint include both sources on responsive desktops.

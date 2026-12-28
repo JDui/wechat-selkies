@@ -30,8 +30,14 @@ def _inside(rect, parent):
 
 def _avatar(row, listing, *, painted=False):
     cell = _box(row.get("rect"))
-    if not cell or not _inside(cell, listing):
+    if not cell:
         return None
+    if not _inside(cell, listing):
+        # Chromium clips the outer row at the scroll boundary. Only use
+        # an explicit contact icon that is itself fully inside the viewport.
+        explicit = _box(row.get("avatar_rect"))
+        if not row.get("qq_contact") or not explicit or not _inside(explicit, listing):
+            return None
     x, y, w, h = cell
     if not 40 <= h <= 128 or w < 120 or x - listing[0] > 48:
         return None
@@ -75,6 +81,22 @@ def _avatar(row, listing, *, painted=False):
             or (text and a + width > text[0])):
         return None
     return image
+
+
+def _qq_icon_columns(rows, listing):
+    """Calibrate a missing QQ icon node only from matching contact cells."""
+    templates = {}
+    for row in rows:
+        if not row.get("qq_contact") or not row.get("showing") or not row.get("avatar_rect"):
+            continue
+        rect = _avatar(row, listing)
+        if not rect:
+            continue
+        x, y, w, h = row["rect"]
+        offset = rect[0] - x, rect[1] - y, rect[2], rect[3]
+        templates.setdefault((x, w, h), {}).setdefault(offset, set()).add(y)
+    return {size: offset for size, patterns in templates.items() if len(patterns) == 1
+            for offset, positions in patterns.items() if len(positions) >= 2}
 
 
 def _painted_cells(app, rows, listing):
@@ -183,6 +205,9 @@ class AvatarCache:
         self._stable.clear()
         self._attempts.clear()
         self._retry.clear()
+        self._disconnect()
+
+    def _disconnect(self):
         self._atoms.clear()
         if self._display is not None:
             try:
@@ -336,9 +361,9 @@ class AvatarCache:
         listing = _box(list_rect)
         if not listing or app not in CLASSES or not pid or not xid:
             return {}
+        result, pending = {}, {}
         try:
             from Xlib import X, display
-            result, pending = {}, {}
             with self._version_lock:
                 version = self._version
             now = time.monotonic()
@@ -349,6 +374,7 @@ class AvatarCache:
                         self._stable.pop(identity, None)
             keys = Counter(row.get("key") for row in rows)
             painted = _painted_cells(app, rows, listing) if verify else set()
+            columns = _qq_icon_columns(rows, listing) if verify and app == "qq" else {}
             for row in rows:
                 key = row.get("key")
                 if not key or keys[key] != 1:
@@ -370,6 +396,14 @@ class AvatarCache:
                         continue
                 if row.get("showing") is not False and (verify or row.get("avatar_rect")):
                     rect = _avatar(row, listing, painted=key in painted)
+                    if (not rect and columns and row.get("qq_contact") and row.get("showing")
+                            and row.get("avatar_rect") is None and _box(row.get("rect"))
+                            and _inside(row["rect"], listing)):
+                        x, y, w, h = row["rect"]
+                        offset = columns.get((x, w, h))
+                        if offset:
+                            dx, dy, iw, ih = offset
+                            rect = _avatar({**row, "avatar_rect": (x + dx, y + dy, iw, ih)}, listing)
                     if rect:
                         pending[identity] = (rect, row)
             if not pending:
@@ -437,6 +471,7 @@ class AvatarCache:
                         self._remember(identity, now, data, version, pixels)
             return result
         except Exception:
-            # Losing the display or a window during a scan must not affect chat.
-            self.clear()
-            return {}
+            # A transient X11 failure must not erase both clients' verified
+            # pictures. They still expire and require an exact identity match.
+            self._disconnect()
+            return result

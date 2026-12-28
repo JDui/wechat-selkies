@@ -72,6 +72,7 @@ class NativeGroups(unittest.TestCase):
         self.windows.apply.side_effect = lambda *args, **kwargs: self.snapshot.copy()
         self.provider = AccessibleChats()
         self.mode = AggregateSession(self.windows, provider=self.provider)
+        self.mode._nested_groups = True  # Exercise the optional nested navigation path.
         self.mode._observe(self.snapshot)
         self.source = self.mode._chats.sources[app]
         self.enterContext(patch.object(self.provider, "_tree", return_value=tree))
@@ -126,6 +127,58 @@ class NativeGroups(unittest.TestCase):
         self.assertIsNone(self.mode.drop_target(self.token))
         self.focus.assert_not_called()
         return group
+
+    def test_direct_native_collections(self):
+        for app, title, left in (("qq", "群助手", False), ("wechat", "公众号", True),
+                                 ("wechat", "订阅号消息", True), ("wechat", "折叠的群聊", True)):
+            with self.subTest(title=title):
+                self.prepare(app, title, left=left)
+                self.mode._nested_groups = False
+                with patch("aggregate_groups.NativeGroup.read") as reader:
+                    result = self.command(self.token)
+                    reader.assert_not_called()
+                self.assertTrue(result["ok"], result["error"])
+                self.assertTrue(result["opened_page"])
+                self.assertEqual(result["aggregate"]["native"], app)
+                self.assertIsNone(result["aggregate"].get("group"))
+                self.assertEqual(self.inputs, [self.tree.entry])
+                self.focus.assert_not_called()
+                self.assertIsNone(self.mode.drop_target(self.token))
+                self.assertEqual(self.command("", "resume")["aggregate"]["native"], "")
+
+    def test_unlabelled_native_sublist_never_becomes_the_aggregate(self):
+        for app, title in (("qq", "群助手"), ("wechat", "公众号")):
+            with self.subTest(app=app):
+                self.prepare(app, title)
+                self.mode._nested_groups = False
+                self.tree.selected_path = self.tree.entry
+                def replace_list():
+                    self.tree.enter(left=True)
+                    self.tree.visible.discard("/header")
+                    self.tree.labels["/header"] = ""
+                self.on_parent = replace_list
+                with patch("aggregate_groups.find_surface") as find, patch.object(self.tree, "qq_page_visible") as probe:
+                    result = self.command(self.token)
+                    find.assert_not_called()
+                    probe.assert_not_called()
+                self.assertEqual(self.inputs, [self.tree.entry])
+                self.assertTrue(result.get("opened_page"), result["error"])
+                self.assertEqual(result["aggregate"]["native"], app)
+                self.assertIsNone(result["aggregate"].get("group"))
+                self.focus.assert_not_called()
+                self.scan.assert_not_called()
+
+    def test_recycled_category_falls_back_to_native_without_retry(self):
+        self.prepare()
+        self.mode._nested_groups = False
+        self.tree.labels[self.tree.entry] = fixture.label("新占位")
+        result = self.command(self.token)
+        self.assertTrue(result.get("native_only"), result["error"])
+        self.assertNotIn("opened_page", result)
+        self.assertEqual(result["aggregate"]["native"], "qq")
+        self.assertFalse(self.inputs)
+        self.focus.assert_not_called()
+        self.scan.assert_not_called()
 
     def test_scope_confirmation_drop_and_return(self):
         self.prepare()

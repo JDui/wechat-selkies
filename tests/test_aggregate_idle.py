@@ -54,6 +54,41 @@ class IdleReads(unittest.TestCase):
         self.scan.assert_called_once_with("wechat", 11)
         self.assertLessEqual(m._next_scan, safety)
 
+    def test_repeated_paint_backs_off_only_the_unchanged_source(self):
+        m = self.m
+        for _ in range(6):
+            m._paint_after = 0
+            m._paint_deadlines.clear()
+            m._window_changed("qq")
+            m.status(refresh=True)
+            self.assertTrue(m._scan_ready.wait(1))
+        self.assertGreater(m._paint_deadlines["qq"], time.monotonic() + 2)
+        self.scan.reset_mock()
+        m._paint_after = 0
+        m._window_changed("qq")
+        m._window_changed("wechat")
+        m.status(refresh=True)
+        self.assertTrue(m._scan_ready.wait(1))
+        self.scan.assert_called_once_with("wechat", 11)
+        self.assertIn("qq", m._dirty)
+        m.notify("qq")
+        m.status(refresh=True)
+        self.assertTrue(m._scan_ready.wait(1))
+        self.assertEqual(self.scan.call_args_list[-1], call("qq", 22))
+
+    def test_native_visit_suspends_reads_until_resume(self):
+        m = self.m
+        self.assertTrue(m.command({"action": "native", "app": "qq"})["ok"])
+        m.notify("wechat")
+        m._next_scan = 0
+        m.status(refresh=True)
+        self.scan.assert_not_called()
+        self.assertGreater(m._next_scan, time.monotonic())
+        self.assertTrue(m.command({"action": "resume"})["ok"])
+        m.status(refresh=True)
+        self.assertTrue(m._scan_ready.wait(1))
+        self.assertEqual(self.scan.call_count, 2)
+
     def test_all_tabs_see_same_change_and_share_one_source_read(self):
         waiting = threading.Barrier(5)
         def receive():
