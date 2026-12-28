@@ -238,6 +238,16 @@ class FontconfigPolicyTests(unittest.TestCase):
         self.assertEqual(self.match("sans-serif:lang=en", environment)[0], "MiSans")
         self.assertEqual(self.match("sans-serif:lang=ja", environment)[0], "Noto Sans CJK JP")
 
+    def test_chinese_desktop_respects_explicit_cjk_language(self):
+        # Exercise the image locale even on CI hosts with no zh_CN locale.
+        environment = dict(self.make_environment(with_harmony=True, with_misans=True), FC_LANG="zh-cn")
+        for language, family in (("ja", "JP"), ("ko", "KR"), ("zh-tw", "TC"), ("zh-hk", "HK")):
+            with self.subTest(language=language):
+                self.assertEqual(self.match(f"sans-serif:lang={language}", environment)[0],
+                                 f"Noto Sans CJK {family}")
+        self.assertEqual(self.match("sans-serif", environment)[0],
+                         self.match("sans-serif:lang=zh-cn", environment)[0])
+
     def test_color_emoji_bitmap_is_preserved(self):
         for environment in (self.environment, self.harmony_environment):
             for pattern in ("Noto Color Emoji", "emoji:charset=1f642", "sans-serif:lang=zh-cn:charset=1f642"):

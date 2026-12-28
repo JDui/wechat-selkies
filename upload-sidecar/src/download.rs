@@ -13,22 +13,14 @@ use std::{
 };
 
 use fs2::available_space;
+// Linux open flags differ between amd64 and arm64.
+use libc::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, close, open, openat};
 use serde::Serialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::{info, warn};
 use uuid::Uuid;
 
-const O_RDONLY: i32 = 0;
-const O_NONBLOCK: i32 = 0x800;
-const O_DIRECTORY: i32 = 0x10000;
-const O_NOFOLLOW: i32 = 0x20000;
 const CACHE_MARKER: &str = ".selkies-drop-cache-v1";
-
-unsafe extern "C" {
-    fn open(path: *const std::ffi::c_char, flags: i32, ...) -> i32;
-    fn openat(dirfd: i32, path: *const std::ffi::c_char, flags: i32, ...) -> i32;
-    fn close(fd: i32) -> i32;
-}
 
 #[derive(Clone, Debug)]
 pub struct DownloadConfig {
