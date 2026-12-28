@@ -259,9 +259,16 @@ class AggregateSession:
             time.sleep(.31)
             watch.properties.clear()
 
+    def _parent_paused(self, app):
+        group = self._group
+        return group is not None and group.app == app and group.surface.left
+
     def _quiet_period(self):
+        # A replaced native column cannot make progress on the parent model.
+        # Leave its pending work intact and resume it immediately on return.
         if (self._idle_scans < 3 or self._launching or self._page_job or self._locating
-                or any(src.page.get("pending") or src.interrupted_at for src in self._chats.sources.values())):
+                or any((src.page.get("pending") or src.interrupted_at) and not self._parent_paused(app)
+                       for app, src in self._chats.sources.items())):
             return .55
         if self._idle_scans < 5 or time.time() - self._interacted_at < 2:
             return 1.15
@@ -568,7 +575,7 @@ class AggregateSession:
         for app, source in self._chats.sources.items():
             if not full and app not in dirty:
                 continue
-            if self._group and self._group.app == app and self._group.surface.left:
+            if self._parent_paused(app):
                 # The native column now contains children. Keep the parent
                 # index and its activation map intact until a verified return.
                 continue
@@ -654,7 +661,7 @@ class AggregateSession:
                 with self._lock:
                     if index is not self._chats or index.sources.get(app) is not source:
                         return
-                    if self._locating == app or (self._group and self._group.app == app and self._group.surface.left):
+                    if self._locating == app or self._parent_paused(app):
                         continue
                     epoch = self._open_epoch
                     pid, xid = source.identity

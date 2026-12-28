@@ -382,3 +382,17 @@ class NativeGroups(unittest.TestCase):
         self.assertTrue(refreshed["ok"], refreshed["error"])
         self.assertEqual(len(refreshed["aggregate"]["group"]["rows"]), 2)
         self.click.assert_called_once()
+
+    def test_paused_parent_backfill_cannot_keep_group_in_fast_polling(self):
+        self.prepare("wechat", "折叠的群聊", left=True)
+        self.source.page["pending"] = True
+        group = self.enter()
+        mode = self.mode
+        mode._idle_scans = 10
+        mode._watch = Mock(ready=True)
+        self.assertEqual(mode._quiet_period(), 12)
+        self.source.interrupted_at = 1
+        self.assertEqual(mode._quiet_period(), 12)
+        self.assertTrue(self.command(group["id"], "group_back")["ok"])
+        mode._idle_scans = 10
+        self.assertEqual(mode._quiet_period(), .55)
