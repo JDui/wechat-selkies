@@ -71,9 +71,12 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
         process = SimpleNamespace(returncode=23, communicate=AsyncMock(return_value=(b"", b"")))
         handler, spawn = self.handler(process)
 
+        client = self.client()
         with self.assertLogs("text-test", level="WARNING") as captured:
-            await handler(self.client(), "co,end," + marker)
+            await handler(client, "co,end," + marker)
 
+        client.send_clipboard_status.assert_called_once_with("text_commit_failed")
+        self.assertFalse(hasattr(client, "_text_input_completed_at"))
         output = "\n".join(captured.output)
         self.assertIn("23", output)
         self.assertNotIn(marker, output)
@@ -117,9 +120,13 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
         handler, spawn = self.handler(process, timeout_wait, loop=SimpleNamespace(time=Mock(return_value=0.0)))
         text = "长" * 10_000
 
-        await handler(self.client(), "co,end," + text)
-
-        self.assertEqual(deadlines, [60.0, 60.0])
+        # Unicode uses wtype on Wayland. Both subprocess phases share
+        # the current, stricter 30-second budget.
+        client = self.client(wayland=True)
+        await handler(client, "co,end," + text)
+        self.assertEqual(spawn.call_args.args, ("wtype", "--", text))
+        client.send_clipboard_status.assert_called_once_with("text_commit_failed")
+        self.assertEqual(deadlines, [30.0, 30.0])
         spawn.assert_awaited_once()
         kill.assert_called_once()
         process.communicate.assert_awaited_once()
@@ -136,10 +143,10 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
             return await coro
 
         handler, spawn = self.handler(process, wait_for=observed_wait_for, loop=fake_loop)
-        await handler(self.client(), "co,end,中")
+        await handler(self.client(wayland=True), "co,end,中")
 
         self.assertEqual(len(wait_timeouts), 1)
-        self.assertAlmostEqual(wait_timeouts[0], 1.35)
+        self.assertAlmostEqual(wait_timeouts[0], 1.15)
         spawn.assert_awaited_once()
         kill.assert_called_once()
         process.communicate.assert_awaited_once()
@@ -148,7 +155,7 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
         spawn_started = asyncio.Event()
         spawn_cancelled = asyncio.Event()
         process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
-        loop = SimpleNamespace(time=Mock(side_effect=[0.0, 2.13, 5.0, 5.0, 5.0]))
+        loop = SimpleNamespace(time=Mock(side_effect=[0.0, 2.13, 5.0, 5.0, 5.0, 5.0]))
         spawn_count = 0
 
         async def controlled_spawn(*_args, **_kwargs):
@@ -166,7 +173,7 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
 
         handler, _ = self.handler(process, create_subprocess_exec=controlled_spawn, loop=loop)
         with self.assertLogs("text-test", level="WARNING"):
-            await handler(self.client(), "co,end,中")
+            await handler(self.client(wayland=True), "co,end,中")
         self.assertTrue(spawn_started.is_set())
         self.assertTrue(spawn_cancelled.is_set())
 
@@ -175,36 +182,61 @@ class TextInjectionExtremeTests(unittest.IsolatedAsyncioTestCase):
         process.communicate.assert_awaited_once()
 
     async def test_nonzero_run_stops_before_later_text_runs(self):
-        first = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
+        # Mixed text is atomic now. Even a nonzero wtype exit must not
+        # cause a suffix, retry or clipboard fallback.
         failed = SimpleNamespace(returncode=17, communicate=AsyncMock(return_value=(b"", b"")))
         unused = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
-        spawn = AsyncMock(side_effect=[first, failed, unused])
-        handler, _ = self.handler(first, create_subprocess_exec=spawn)
-
+        spawn = AsyncMock(side_effect=[failed, unused])
+        handler, _ = self.handler(failed, create_subprocess_exec=spawn)
+        client = self.client(wayland=True)
         with self.assertLogs("text-test", level="WARNING") as captured:
-            await handler(self.client(), "co,end,a中b")
-
+            await handler(client, "co,end,a中b")
+        client.send_clipboard_status.assert_called_once_with("text_commit_failed")
+        self.assertFalse(hasattr(client, "_text_input_completed_at"))
         self.assertIn("17", "\n".join(captured.output))
-        self.assertEqual(spawn.await_count, 2)
-        first.communicate.assert_awaited_once()
+        self.assertNotIn("a中b", "\n".join(captured.output))
+        self.assertEqual(spawn.call_args.args, ("wtype", "--", "a中b"))
+        spawn.assert_awaited_once()
+        client._paste_committed_text.assert_not_awaited()
         failed.communicate.assert_awaited_once()
         unused.communicate.assert_not_awaited()
 
-    async def test_mixed_x11_deadline_reserves_unicode_key_hold(self):
-        process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
-        deadlines = []
-        loop = SimpleNamespace(time=Mock(return_value=0.0))
+    async def test_mixed_x11_commit_waits_for_one_whole_selection_receipt(self):
+        client = self.client()
+        started, receipt = asyncio.Event(), asyncio.Event()
 
-        async def record_wait_for(coro, timeout):
-            deadlines.append(timeout)
-            return await coro
+        async def paste(text):
+            started.set()
+            await receipt.wait()
 
-        handler, spawn = self.handler(process, wait_for=record_wait_for, loop=loop)
+        client._paste_committed_text.side_effect = paste
+        handler, spawn = self.handler(None)
+        task = asyncio.create_task(handler(client, "co,end,a中b"))
+        try:
+            await asyncio.wait_for(started.wait(), 1)
+            self.assertFalse(task.done())
+            self.assertFalse(hasattr(client, "_text_input_completed_at"))
+        finally:
+            receipt.set()
+            await asyncio.wait_for(task, 1)
+        client._paste_committed_text.assert_awaited_once_with("a中b")
+        self.assertGreater(client._text_input_completed_at, 0)
+        spawn.assert_not_awaited()
+        client.send_clipboard_status.assert_not_called()
 
-        await handler(self.client(), "co,end,a中b")
-
-        self.assertEqual(spawn.await_count, 3)
-        self.assertTrue(all(abs(value - 3.05) < 1e-9 for value in deadlines))
+    async def test_x11_failure_never_retypes_prefix_or_suffix(self):
+        for error in (TimeoutError(), OSError("unavailable")):
+            with self.subTest(error=type(error).__name__):
+                client = self.client()
+                client._paste_committed_text.side_effect = error
+                handler, spawn = self.handler(None)
+                with self.assertLogs("text-test", level="WARNING") as logs:
+                    await handler(client, "co,end,a中b")
+                client._paste_committed_text.assert_awaited_once_with("a中b")
+                client.send_clipboard_status.assert_called_once_with("text_commit_failed")
+                self.assertNotIn("a中b", "\n".join(logs.output))
+                self.assertFalse(hasattr(client, "_text_input_completed_at"))
+                spawn.assert_not_awaited()
 
     async def test_cancellation_racing_with_child_exit_still_reaps(self):
         process = SimpleNamespace(returncode=None, communicate=AsyncMock(return_value=(b"", b"")))

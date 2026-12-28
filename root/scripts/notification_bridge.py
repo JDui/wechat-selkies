@@ -542,7 +542,7 @@ def enqueue_notification_event(app, title, body, source, extra=None):
     if extra:
         payload.update(extra)
     QUEUE.push(payload)
-    AGGREGATE.notify()
+    AGGREGATE.notify(app)
 
     raw_payload = {
         "ts": now,
@@ -1106,8 +1106,12 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # A tab may close during a long poll.
+            pass
 
     def _read_body(self):
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -1137,11 +1141,17 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                 since_id = 0
             known = (query.get("aggregate_revision") or [""])[0]
             delta = self.headers.get("X-Selkies-Delta") == "2"
-            if delta and query.get("wait") == ["1"]:
-                AGGREGATE.wait_for_change(known, lambda: QUEUE.latest_id() != since_id)
+            covered = (query.get("aggregate_covered") or [""])[0]
+            wait = delta and query.get("wait") == ["1"]
+            if wait and query.get("linger") == ["1"]:
+                aggregate = AGGREGATE.poll(known, lambda: QUEUE.latest_id() != since_id,
+                                           covered=covered, background=query.get("background") == ["1"])
+            else:
+                if wait:
+                    AGGREGATE.wait_for_change(known, lambda: QUEUE.latest_id() != since_id)
+                aggregate = AGGREGATE.status(refresh=True, interacted_at=get_frontend_interaction_at(),
+                                             covered=covered)
             events, latest_id, reset_required = QUEUE.pull(since_id)
-            aggregate = AGGREGATE.status(refresh=True, interacted_at=get_frontend_interaction_at(),
-                                         covered=(query.get("aggregate_covered") or [""])[0])
             # A chat list can contain hundreds of entries. Return it once
             # per revision, including to newly connected viewers.
             self._send_json(200, {
@@ -1438,7 +1448,7 @@ def poll_fallback_window_events():
                 app_state["last_title_signal"] = current_title_signal
         except Exception as exc:
             print(f"[notification-bridge] fallback poll error: {exc}", flush=True)
-        time.sleep(FALLBACK_POLL_MS / 1000.0)
+        AGGREGATE.wait_for_properties(FALLBACK_POLL_MS / 1000.0)
 
 
 def main():

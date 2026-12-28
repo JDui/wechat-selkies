@@ -18,6 +18,8 @@ async function settle() {
 function harness(names) {
   const requests = [];
   const intervals = [];
+  const timers = new Map();
+  let nextTimer = 0;
   const listeners = {};
   const context = {
     now: 10000, redirects: 0,
@@ -38,7 +40,7 @@ function harness(names) {
     WS_SESSION_ID: "", WS_SESSION_EPOCH: 0,
     Promise, encodeURIComponent,
     AbortSignal: { timeout(ms) {
-      assert.strictEqual(ms, 5000, "reuse the existing preferences timeout");
+      assert.strictEqual(ms, context.expectedTimeout || 5000, "longer timeout only for an explicit wait");
       const controller = new AbortController();
       context.nextController = controller;
       return controller.signal;
@@ -73,7 +75,9 @@ function harness(names) {
         });
       },
       setInterval(fn) { intervals.push(fn); return intervals.length; },
-      setTimeout() {},
+      clearInterval(id) { intervals[id - 1] = null; },
+      setTimeout(fn, ms) { timers.set(++nextTimer, {fn, ms}); return nextTimer; },
+      clearTimeout(id) { timers.delete(id); },
       addEventListener: (name, fn) => { listeners[name] = fn; },
       sessionStorage: { setItem() {} }
     }
@@ -81,7 +85,14 @@ function harness(names) {
   context.Date = { now: () => context.now };
   vm.createContext(context);
   vm.runInContext(names.map(functionSource).join("\n"), context);
-  return { context, requests, intervals, listeners };
+  function tick(ms) {
+    assert.strictEqual(timers.size, 1, "exactly one renewal scheduled");
+    const [id, timer] = [...timers.entries()][0];
+    assert.strictEqual(timer.ms, ms);
+    timers.delete(id);
+    timer.fn();
+  }
+  return { context, requests, intervals, listeners, timers, tick };
 }
 
 // A delayed pull and a new message during navigation must work in either order.
@@ -150,6 +161,67 @@ async function checkAvatarRevisionOptIn() {
   await settle();
 }
 
+async function checkNegotiatedWait() {
+  const { context, requests, intervals, timers, tick, listeners } = harness(["startNotificationEventPoller"]);
+  context.expectedTimeout = 16000;
+  const aggregate = context.window.selkiesAggregate = { protocol: 2, enabled: true, revision: 8 };
+  context.startNotificationEventPoller();
+  assert(requests[0].url.endsWith("&aggregate_revision=8&wait=1&linger=1"));
+  assert.strictEqual(requests[0].options.headers["X-Selkies-Delta"], "2");
+  requests[0].respond({ ok: true, latest_id: 9, metrics: {}, events: [] });
+  await settle();
+  assert.strictEqual(intervals[0], null, "no periodic callbacks while server is waiting");
+  context.document.hidden = true;
+  tick(65);
+  assert(requests[1].url.includes("since=9&aggregate_revision=8&wait=1&linger=1&background=1"));
+  requests[1].stallBody();
+  await settle();
+  context.document.hidden = false;
+  for (let i = 0; i < 20; i++) listeners.visibilitychange();
+  assert.strictEqual(requests.length, 2, "never overlap on visibility changes");
+  assert.strictEqual(timers.size, 0);
+  requests[1].controller.abort();
+  await settle();
+  tick(600);
+  assert(!requests[2].url.includes("background"));
+  requests[2].respond({ ok: true, latest_id: 9, events: [] });
+  await settle();
+  aggregate.enabled = false;
+  context.expectedTimeout = 5000;
+  tick(600);
+  assert(!requests[3].url.includes("wait="));
+  requests[3].respond(null);
+  await settle();
+  tick(1200);
+}
+
+async function checkLinkWait() {
+  const { context, requests, intervals, tick, listeners } = harness(["pollLocalLinkEvents", "startLocalLinkEventPoller"]);
+  context.expectedTimeout = 16000;
+  context.window.selkiesAggregate = {enabled: true};
+  context.startLocalLinkEventPoller();
+  assert.strictEqual(requests[0].url, "links/pull?since=0&wait=1");
+  requests[0].respond({ok: true, latest_id: 3, events: [], waited: true});
+  await settle();
+  assert.strictEqual(intervals[0], null);
+  tick(65);
+  assert.strictEqual(requests[1].url, "links/pull?since=3&wait=1");
+  listeners.focus();
+  assert.strictEqual(requests.length, 2);
+  requests[1].respond({ok: true, latest_id: 3, events: []});
+  await settle();
+  context.expectedTimeout = 5000;
+  context.document.hidden = true;
+  tick(800);
+  assert.strictEqual(requests[2].url, "links/pull?since=3");
+  requests[2].respond({ok: true, latest_id: 3, events: []});
+  await settle();
+  context.window.performance = {getEntriesByType: () => [{nextHopProtocol: "h2"}]};
+  context.expectedTimeout = 16000;
+  tick(800);
+  assert.strictEqual(requests[3].url, "links/pull?since=3&wait=1");
+}
+
 async function checkActivity(name) {
   const { context, requests } = harness([name]);
   context[name](true);
@@ -196,6 +268,8 @@ function checkMailHandoff() {
   checkMailHandoff();
   await checkPoller(["startNotificationEventPoller"], "startNotificationEventPoller", state => state.intervals[0]());
   await checkAvatarRevisionOptIn();
+  await checkNegotiatedWait();
+  await checkLinkWait();
   await checkPoller(["pollLocalLinkEvents", "startLocalLinkEventPoller"], "startLocalLinkEventPoller", state => {
     state.intervals[0]();
     state.listeners.focus();

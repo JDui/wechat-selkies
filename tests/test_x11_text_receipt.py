@@ -133,6 +133,47 @@ class TextReceiptTests(unittest.TestCase):
         self.assertTrue(all(window.destroy.called for window in windows[:-1]))
         self.assertFalse(windows[-1].destroy.called)
 
+    def test_mixed_commit_deadlines_restore_clipboard_and_do_not_replay(self):
+        for failure in ("shortcut", "receipt", None):
+            with self.subTest(failure=failure):
+                owner, client, _, _ = self.fixture()
+                owner.display_name = ":test"
+                owner.d.get_input_focus = lambda: SimpleNamespace(focus=client)
+                owner.owner = lambda: owner.window.id
+                saved = {50: (50, 8, b"image")}
+                owner._snapshot = lambda: saved
+                owner.atom = {"UTF8_STRING": 10, "text/plain;charset=utf-8": 11,
+                              "text/plain": 12, "TEXT": 13}.__getitem__
+                owner._ping_window = lambda _: client
+                owner._sync_paste_client = mock.Mock()
+                owner._publish = mock.Mock()
+                owner._finish_paste = mock.Mock(side_effect=TimeoutError if failure == "receipt" else None)
+                run = mock.Mock(side_effect=OSError if failure == "shortcut" else None)
+                with mock.patch.dict(os.environ, {"SELKIES_IME_PASTE_SHORTCUT": "ctrl+v"}), mock.patch.dict(
+                        namespace, {"os": os, "subprocess": SimpleNamespace(run=run, DEVNULL=-3),
+                                    "time": SimpleNamespace(monotonic=mock.Mock(side_effect=[100, 102]))}):
+                    if failure:
+                        with self.assertRaises(TimeoutError if failure == "receipt" else OSError):
+                            owner._commit("a中b")
+                    else:
+                        self.assertTrue(owner._commit("a中b"))
+                owner._sync_paste_client.assert_called_once_with(client, 108)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args, (["xdotool", "key", "--clearmodifiers", "ctrl+v"],))
+                self.assertEqual(run.call_args.kwargs["timeout"], 3)
+                self.assertTrue(run.call_args.kwargs["check"])
+                if failure == "shortcut":
+                    owner._finish_paste.assert_not_called()
+                else:
+                    owner._finish_paste.assert_called_once_with(client, 110)
+                self.assertEqual(owner._publish.call_count, 2)
+                payload = owner._publish.call_args_list[0].args[0]
+                self.assertEqual(set(payload), {10, 11, 12, 13})
+                self.assertEqual({v[2] for v in payload.values()}, {"a中b".encode()})
+                owner._publish.assert_called_with(saved)
+                self.assertFalse(owner.pasting)
+                self.assertFalse(owner.pending_receipts)
+
     def test_old_incremental_transfer_cannot_acknowledge_new_commit(self):
         owner, requestor, _, delete = self.fixture(payload=b"abcdef")
         owner._serve(requestor, 10, 20)

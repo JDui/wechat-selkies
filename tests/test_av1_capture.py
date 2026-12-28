@@ -326,9 +326,7 @@ class Av1ServerTests(unittest.IsolatedAsyncioTestCase):
                 for name in ("_sync_shared_viewer", "_parse_settings_payload", "broadcast_stream_resolution"):
                     setattr(server, name, getattr(methods, name).__func__.__get__(server))
                 events = []
-                capture = SimpleNamespace()
-                if codec != "x264enc":
-                    capture.request_idr_frame = Mock(side_effect=lambda: events.append("key"))
+                capture = SimpleNamespace(request_idr_frame=Mock(side_effect=lambda: events.append("key")))
                 server.capture_instances = {"primary": {"module": capture}}
                 controller = ScriptedWebSocket(port=4501)
                 server.clients.add(controller)
@@ -347,8 +345,9 @@ class Av1ServerTests(unittest.IsolatedAsyncioTestCase):
                 viewer.feed('SETTINGS,{"displayId":"primary","encoder":"jpeg","use_cpu":true}', "START_VIDEO")
                 viewer.hang_up()
                 await asyncio.wait_for(server.ws_handler(viewer), timeout=2)
-                self.assertEqual(events, ["reset", "reset"] if codec == "x264enc" else
-                                 ["reset", "key", "reset", "key"])
+                self.assertEqual(events, ["reset", "key", "reset", "key"])
+                self.assertEqual([c.args[0] for c in viewer.send.await_args_list
+                                  if c.args[0] in ("VIDEO_STARTED", "VIDEO_STOPPED")], ["VIDEO_STARTED"])
                 self.assertEqual(server.display_clients["primary"], state)
                 self.assertIs(server.capture_instances["primary"]["module"], capture)
                 self.assertIs(server.data_ws, controller)
@@ -363,13 +362,16 @@ class Av1ServerTests(unittest.IsolatedAsyncioTestCase):
 
         server, _ = server_methods({"_sync_shared_viewer"}, Av1Capture=FailedKeyRequest)
         server.capture_loop = asyncio.get_running_loop()
+        server._reconfigure_lock = asyncio.Lock()
+        server._adaptive_sleeping = False
+        server._stream_sleep_requested = lambda: False
         capture = FailedKeyRequest()
         server.display_clients = {"primary": {"encoder": "av1enc"}}
         server.capture_instances = {"primary": {"module": capture}}
         server.broadcast_stream_resolution = AsyncMock()
         server._fallback_av1_capture = AsyncMock()
         viewer = SimpleNamespace(send=AsyncMock())
-        await server._sync_shared_viewer(viewer)
+        self.assertFalse(await server._sync_shared_viewer(viewer))
         viewer.send.assert_awaited_once_with("PIPELINE_RESETTING primary")
         server._fallback_av1_capture.assert_awaited_once()
         args = server._fallback_av1_capture.call_args.args

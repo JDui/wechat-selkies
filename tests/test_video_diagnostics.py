@@ -85,7 +85,10 @@ class VideoMetricsTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [path])
 
     def test_default_encoder_allowlists_match_actual_compose_and_readme(self):
-        expected = "x264enc,h265enc,av1enc,x264enc-striped,jpeg"
+        expected = "x264enc,h265enc,av1enc"
+        server = SOURCE.with_name("selkies.py").read_text(encoding="utf-8-sig")
+        routed = re.findall(r'if encoder_for_this_capture == "([^"]+)":\s+capture_module = \w+Capture\(\)', server)
+        self.assertCountEqual(routed, expected.split(","))
         dockerfile = (ROOT / "Dockerfile").read_text()
         compose = (ROOT / "docker-compose.yml").read_text()
         readme = (ROOT / "README.md").read_text()

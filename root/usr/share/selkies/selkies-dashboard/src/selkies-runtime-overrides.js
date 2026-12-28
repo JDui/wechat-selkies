@@ -64,7 +64,7 @@
   var localLinkPollInFlight = false;
   var localLinkPromptTimer = null;
   var localLinkPendingEvent = null;
-  var localLinkHistoryMountTimer = null;
+  var localLinkHistoryMounted = false;
   var pendingRemoteClipboardPull = null;
   var imeFocusTimer = null;
   var imeCompositionActive = false;
@@ -2964,14 +2964,15 @@
     if (!el) return;
     var totalEl = el.querySelector("[data-bandwidth='total']");
     if (totalEl) {
-      totalEl.textContent = formatTrafficTotal(notificationBandwidthSummary.total24hBytes);
+      var value = formatTrafficTotal(notificationBandwidthSummary.total24hBytes);
+      if (totalEl.textContent !== value) totalEl.textContent = value;
     }
   }
 
   function renderDockNetworkMonitor() {
     var el = document.getElementById("selkies-dock-network-monitor");
     if (!el) return;
-    el.hidden = !dockNetworkMonitorEnabled;
+    if (el.hidden !== !dockNetworkMonitorEnabled) el.hidden = !dockNetworkMonitorEnabled;
     if (!dockNetworkMonitorEnabled) return;
     var fresh = hasOpenDataSocket() && lastNetworkStatsAt > 0 && Date.now() - lastNetworkStatsAt < 10000;
     var upload = notificationBandwidthSummary.uploadKbps;
@@ -2981,6 +2982,11 @@
     var speedEl = el.querySelector("[data-network='speed']");
     var latencyEl = el.querySelector("[data-network='latency']");
     var latency = notificationBandwidthSummary.latencyMs;
+    var sample = fresh ? [upload, download, latency].join("/") : "stale";
+    if (el.__dockSample === sample && el.__dockSpeed === speedEl && el.__dockLatency === latencyEl) return;
+    el.__dockSample = sample;
+    el.__dockSpeed = speedEl;
+    el.__dockLatency = latencyEl;
     speedEl.textContent = fresh ? (receiving ? "\u2193 " : "\u2191 ") + formatTrafficSpeed(Math.max(upload, download)) : "-- KB/s";
     speedEl.setAttribute("data-direction", receiving ? "receive" : "send");
     latencyEl.textContent = "RTT " + (fresh && latency !== null ? Math.round(latency) + " ms" : "-- ms");
@@ -3157,6 +3163,7 @@
     root.querySelector("#selkies-notification-center-toggle").addEventListener("click", function () {
       notificationCenterOpen = !notificationCenterOpen;
       setStoredValue("notification_center_open", notificationCenterOpen);
+      if (notificationCenterOpen) renderNotificationCenterHistory();
       root.setAttribute("data-open", notificationCenterOpen ? "1" : "0");
     });
     root.querySelector(".selkies-notification-center-clear").addEventListener("click", function () {
@@ -3285,7 +3292,9 @@
   function startNotificationHistoryCenter() {
     if (notificationHistoryRenderTimer) return;
     renderNotificationCenterHistory();
-    notificationHistoryRenderTimer = window.setInterval(renderNotificationCenterHistory, 3000);
+    notificationHistoryRenderTimer = window.setInterval(function () {
+      if (notificationCenterOpen && !document.hidden) renderNotificationCenterHistory();
+    }, 3000);
   }
 
   function applyNotificationEvents(events) {
@@ -3333,8 +3342,8 @@
       var rearm = false;
       if (window.selkiesAggregate?.protocol === 2 && window.selkiesAggregate.enabled) {
         pollHeaders["X-Selkies-Delta"] = "2";
-        wait = !!knownAggregate && !document.hidden;
-        if (wait) knownAggregate += "&wait=1";
+        wait = !!knownAggregate;
+        if (wait) knownAggregate += "&wait=1&linger=1" + (document.hidden ? "&background=1" : "");
       }
       var receive = window.selkiesAggregate?.receiver?.();
       var covered = window.selkiesAggregate && window.selkiesAggregate.covered;
@@ -3344,7 +3353,7 @@
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(wait ? 16000 : 5000),
           headers: pollHeaders
         })
         .then(function (response) {
@@ -3380,15 +3389,27 @@
         .catch(function () {})
         .finally(function () {
           notificationPollInFlight = false;
-          // Renew only a successful negotiated wait. Legacy servers, errors
-          // and hidden tabs use the bounded interval below.
-          if (rearm && !document.hidden && window.selkiesAggregate?.enabled) {
+          // Once negotiated, chain a single request after the entire body.
+          // Errors and legacy responses always use the original cadence.
+          if (rearm && notificationPollTimer !== -1) {
+            window.clearInterval(notificationPollTimer);
+            notificationPollTimer = -1;
+          }
+          if (notificationPollTimer === -1) {
             window.clearTimeout(resumePoll);
-            resumePoll = window.setTimeout(poll, 65);
+            var delay = window.selkiesAggregate?.enabled && !document.hidden ? 600 : 1200;
+            resumePoll = window.setTimeout(poll, rearm ? 65 : delay);
           }
         });
     };
     poll();
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && window.selkiesAggregate?.enabled) {
+        // A foreground activity report wakes any background wait in flight.
+        reportFrontendInteractionState(true);
+        poll();
+      }
+    });
     // Keep the desktop cadence and the single in-flight request invariant.
     // Only visible chat lists need a midpoint update for reordered rows.
     notificationPollTimer = window.setInterval(function () {
@@ -4273,7 +4294,9 @@
 
   function startActivityHeartbeat() {
     if (activityHeartbeatTimer) return;
-    activityHeartbeatTimer = window.setInterval(renderActivityTasks, 1000);
+    activityHeartbeatTimer = window.setInterval(function () {
+      if (!document.hidden && Object.keys(activityTasks).length) renderActivityTasks();
+    }, 1000);
   }
 
   function injectBadgeStyle() {
@@ -8239,7 +8262,7 @@
     if (!shell) return;
     renderDockNetworkMonitor();
     var visible = hasVisibleStreamSurface();
-    shell.setAttribute("data-visible", visible ? "1" : "0");
+    if (shell.dataset.visible !== (visible ? "1" : "0")) shell.dataset.visible = visible ? "1" : "0";
     if (window.selkiesAggregate) window.selkiesAggregate.setVisible(visible);
     if (!visible && bottomActionSplitOpen) {
       setBottomActionSplitOpen(false);
@@ -8898,9 +8921,11 @@
   }
 
   function startLocalLinkHistoryMount() {
-    if (localLinkHistoryMountTimer) return;
+    if (localLinkHistoryMounted) return;
     renderLocalLinkHistory();
-    localLinkHistoryMountTimer = window.setInterval(renderLocalLinkHistory, 2000);
+    // The notification center refreshes the links together with its own
+    // history. New entries and explicit opens render synchronously.
+    localLinkHistoryMounted = true;
   }
 
   function applyLocalLinkEvents(events) {
@@ -8947,13 +8972,19 @@
   function pollLocalLinkEvents() {
     if (!LOCAL_LINK_OPEN_ENABLED || !window.fetch || localLinkPollInFlight) return;
     localLinkPollInFlight = true;
-    var path = localLinkApiPath("pull?since=" + encodeURIComponent(String(localLinkCursor || 0)));
+    // Bound connection usage on HTTP/1.1. Hidden tabs leave headroom for
+    // the active tab's chat and transfer requests.
+    var protocol = document.hidden && window.performance?.getEntriesByType?.("navigation")?.[0]?.nextHopProtocol;
+    var wait = window.selkiesAggregate?.enabled && (!document.hidden || protocol === "h2" || protocol === "h3");
+    var renew = false;
+    var path = localLinkApiPath("pull?since=" + encodeURIComponent(String(localLinkCursor || 0)) +
+      (wait ? "&wait=1" : ""));
     window
       .fetch(path, {
         method: "GET",
         credentials: "same-origin",
         cache: "no-store",
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(wait ? 16000 : 5000),
         headers: { "X-Requested-With": "XMLHttpRequest" }
       })
       .then(function (response) {
@@ -8962,6 +8993,7 @@
       })
       .then(function (payload) {
         if (!payload || !payload.ok) return;
+        renew = wait && payload.waited === true;
         applyLocalLinkEvents(payload.events);
         var latest = parseTimestamp(payload.latest_id);
         if (latest > localLinkCursor) {
@@ -8978,6 +9010,15 @@
       .catch(function () {})
       .finally(function () {
         localLinkPollInFlight = false;
+        if (renew && localLinkPollTimer !== -1) {
+          window.clearInterval(localLinkPollTimer);
+          localLinkPollTimer = -1;
+        }
+        if (localLinkPollTimer === -1) {
+          window.clearTimeout(pollLocalLinkEvents.timer);
+          pollLocalLinkEvents.timer = window.setTimeout(pollLocalLinkEvents,
+            renew ? 65 : LOCAL_LINK_POLL_INTERVAL_MS);
+        }
       });
   }
 

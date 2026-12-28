@@ -18,6 +18,7 @@ pub struct LocalLinkEvent {
 pub struct LocalLinkQueue {
     capacity: usize,
     next_id: Mutex<u64>,
+    changed: tokio::sync::Notify,
     events: Mutex<VecDeque<LocalLinkEvent>>,
 }
 
@@ -26,6 +27,7 @@ impl LocalLinkQueue {
         Self {
             capacity: capacity.clamp(16, 4096),
             next_id: Mutex::new(1),
+            changed: tokio::sync::Notify::new(),
             events: Mutex::new(VecDeque::new()),
         }
     }
@@ -48,12 +50,33 @@ impl LocalLinkQueue {
             events.pop_front();
         }
         events.push_back(event);
+        drop(events);
+        self.changed.notify_waiters();
         id
+    }
+
+    pub async fn wait_for_change(&self, since_id: u64, limit: std::time::Duration) {
+        // notify_waiters also wakes Notified futures created before their
+        // first poll. Subscribe before inspecting the cursor to close the gap.
+        let changed = self.changed.notified();
+        let latest = self
+            .events
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .back()
+            .map(|event| event.id)
+            .unwrap_or(0);
+        if latest == since_id {
+            let _ = tokio::time::timeout(limit, changed).await;
+        }
     }
 
     pub fn pull(&self, since_id: u64) -> (Vec<LocalLinkEvent>, u64) {
         let events = self.events.lock().unwrap_or_else(|e| e.into_inner());
         let latest_id = events.back().map(|event| event.id).unwrap_or(0);
+        if latest_id <= since_id {
+            return (Vec::new(), latest_id);
+        }
         let selected = events.iter().filter(|event| event.id > since_id).cloned().collect();
         (selected, latest_id)
     }
@@ -97,6 +120,32 @@ mod tests {
         assert_eq!(events.len(), 16);
         assert_eq!(events.first().unwrap().id, 5);
         assert_eq!(latest, 20);
+    }
+
+    #[tokio::test]
+    async fn idle_pull_wakes_all_views_and_never_waits_on_a_stale_cursor() {
+        use std::time::Duration;
+        let queue = LocalLinkQueue::new(16);
+        let wait = |cursor| queue.wait_for_change(cursor, Duration::from_secs(8));
+        let limit = Duration::from_secs(1);
+        tokio::time::timeout(limit, async {
+            tokio::join!(wait(0), wait(0), async {
+                tokio::task::yield_now().await;
+                queue.push("https://example.com".into(), "test".into());
+            });
+            wait(0).await;
+            wait(50).await;
+        })
+        .await
+        .expect("delivery or cursor reset stuck");
+        assert_eq!(queue.pull(0).0.len(), 1);
+        assert!(tokio::time::timeout(Duration::from_millis(15), wait(1))
+            .await
+            .is_err());
+        tokio::time::timeout(limit, queue.wait_for_change(1, Duration::from_millis(10)))
+            .await
+            .expect("heartbeat stuck");
+        assert_eq!(queue.pull(1).0.len(), 0);
     }
 
     #[test]

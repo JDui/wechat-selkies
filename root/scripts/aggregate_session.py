@@ -65,6 +65,16 @@ class AggregateSession:
         self._last_scan_ms = 0
         self._scans = 0
         self._notice = self._consumed = 0
+        self._watch_windows = windows is None
+        self._watch = None
+        self._watch_retry = 0
+        self._dirty = set()
+        self._layout_pending = False
+        self._turn_after = 0
+        self._paint_after = 0
+        self._foreground_until = 0
+        self._window_events = 0
+        self._source_reads = 0
         self._article = False
         self._last_layout_key = None
         self._selected = "wechat"
@@ -90,6 +100,8 @@ class AggregateSession:
         self._avatars = None
         self._portrait_versions = {}
         self._scanning = False
+        self._scan_turn = threading.Condition(self._lock)
+        self._scan_worker = self._scan_job = None
         self._scan_ready = None
         self._next_scan = 0
         self._open_epoch = 0
@@ -179,12 +191,117 @@ class AggregateSession:
             with self._signal:
                 self._signal.notify_all()
 
-    def notify(self):
-        # Called by the notification producer. Never take the session lock
-        # here. Wake waiting clients and schedule one shared native scan.
+    def notify(self, app=None):
+        # Notification producers never take the session lock. System events
+        # wake delivery without forcing two expensive accessibility reads.
         with self._signal:
-            self._notice += 1
+            if app is None or app in APPS:
+                self._notice += 1
+                self._dirty.update(APPS if app is None else (app,))
             self._signal.notify_all()
+
+    def _window_changed(self, app):
+        with self._signal:
+            if not self._state["enabled"]:
+                return
+            if app is None:
+                if self._layout_pending:
+                    return
+                self._layout_pending = True
+            else:
+                if app in self._dirty:
+                    return
+                self._dirty.add(app)
+            self._window_events += 1
+            self._signal.notify_all()
+
+    def _watch_windows_for_changes(self, snapshot):
+        if not self._watch_windows:
+            return
+        now = time.monotonic()
+        targets = [(app, xid, self._chats.width(app)) for app, xid in snapshot.get("xids", {}).items() if xid]
+        foreground = snapshot.get("active_id")
+        if foreground and all(ident != foreground for _, ident, _ in targets):
+            targets.append((None, foreground, 0))
+        targets = tuple(targets)
+        if self._watch:
+            if self._watch.failed:
+                self._watch_retry = now + 15
+                self._next_scan = 0
+            elif self._watch.targets == targets and self._watch.expires > now:
+                self._watch.extend()
+                return
+            if {t[:2] for t in targets if t[0]} != {t[:2] for t in self._watch.targets if t[0]}:
+                # A login/restart can replace an application window during a long idle.
+                self._next_scan = 0
+            self._watch.close()
+            self._watch = None
+        if now >= self._watch_retry:
+            try:
+                from aggregate_signals import DesktopSignals
+                self._watch = DesktopSignals(targets, self._window_changed)
+            except Exception:
+                self._watch_retry = now + 15
+
+    def wait_for_properties(self, fallback):
+        # The notification bridge independently checks title and urgency.
+        # A caret or conversation repaint alone need not inspect all windows.
+        watch = self._watch
+        if not watch or not watch.ready or self._idle_scans < 5:
+            time.sleep(fallback)
+            return
+        if watch.properties.wait(max(12, fallback)):
+            # Merge EWMH bursts, allowing the window reader's 300 ms TTL to expire.
+            time.sleep(.31)
+            watch.properties.clear()
+
+    def _quiet_period(self):
+        if (self._idle_scans < 3 or self._launching or self._page_job or self._locating
+                or any(src.page.get("pending") or src.interrupted_at for src in self._chats.sources.values())):
+            return .55
+        if self._idle_scans < 5 or time.time() - self._interacted_at < 2:
+            return 1.15
+        if not self._watch or not self._watch.ready or not all(
+                self._chats.width(app) for app in self._chats.sources):
+            return 1.45
+        if self._idle_scans < 7:
+            return 3
+        return 8 if time.monotonic() < self._foreground_until else 12
+
+    def poll(self, revision, has_events, *, covered="", background=False, timeout=12):
+        """A single outstanding browser pull drives maintenance for all tabs.
+
+        No background scan loop. The next due tab claims a short turn and
+        releases the condition before X11, D-Bus, or the session lock.
+        """
+        end = time.monotonic() + timeout
+        if not background:
+            self._foreground_until = max(self._foreground_until, end + 1)
+        while True:
+            with self._signal:
+                now = time.monotonic()
+                if not self._state["enabled"] or revision != str(self._state["revision"]) or now >= end:
+                    return self._state
+                queued = has_events()
+                urgent = self._notice != self._consumed
+                due = self._next_scan
+                if self._dirty:
+                    due = min(due, self._paint_after)
+                if self._layout_pending or urgent:
+                    due = now
+                if self._scanning and not self._layout_pending:
+                    # Scan completion signals the condition even on a no-op.
+                    due = end
+                due = max(due, self._turn_after)
+                if due > now:
+                    if queued:
+                        return self._state
+                    self._signal.wait(min(due, end) - now)
+                    continue
+                self._turn_after = now + .15
+            self.status(refresh=True, covered=covered if not background else "")
+            if queued:
+                return self._state
 
     def wait_for_change(self, revision, has_events):
         if not self._state["enabled"] or revision != str(self._state["revision"]):
@@ -196,7 +313,10 @@ class AggregateSession:
                 timeout=1.4 if self._idle_scans >= 5 else .55)
 
     def metrics(self):
-        return {"scans": self._scans, "lastScanMs": self._last_scan_ms, "idle": self._idle_scans >= 5}
+        watch = self._watch
+        return {"scans": self._scans, "lastScanMs": self._last_scan_ms, "idle": self._idle_scans >= 5,
+                "sourceReads": self._source_reads, "windowEvents": self._window_events,
+                "watching": bool(watch and watch.ready)}
 
     def for_viewer(self, snapshot, known, delta=False):
         """Negotiate a row delta or the original avatar-aware snapshot."""
@@ -410,14 +530,26 @@ class AggregateSession:
     def _request_scan(self, snapshot, force=False):
         # Driven by existing notification pulls. No clients or no aggregate
         # session means no continued collection in the background.
-        if force or self._notice != self._consumed:
-            self._idle_scans = 0
-            self._next_scan = 0
-        if self._scanning or time.monotonic() < self._next_scan:
-            return
-        self._consumed = self._notice
+        now = time.monotonic()
+        with self._signal:
+            urgent = self._notice != self._consumed
+            if force or urgent:
+                self._idle_scans = 0
+            if force:
+                self._next_scan = 0  # Keep an explicit refresh pending during an older read.
+            full = now >= self._next_scan
+            if self._scanning or (not full and not urgent and (not self._dirty or now < self._paint_after)):
+                return
+            dirty, self._dirty = self._dirty, set()
+            self._consumed = self._notice
+        # Reading one signalled app must not push back the other app's
+        # safety scan. Identical paint bursts are limited independently.
+        safety = None if full else self._next_scan
+        self._paint_after = now + .49
         jobs = []
         for app, source in self._chats.sources.items():
+            if not full and app not in dirty:
+                continue
             if (self._page_job and app == self._page_job[0]) or self._locating == app:
                 continue  # Don't publish intermediate pages as the user's list.
             # QQ can keep a non-resizable main window after signing in. A
@@ -429,6 +561,10 @@ class AggregateSession:
             else:
                 jobs.append((app, source))
         if not jobs:
+            # Empty desktops and clients in a page/locate operation still
+            # need a deadline. Never let an expired timestamp spin the poll.
+            if full:
+                self._next_scan = now + (.55 if self._launching or self._chats.sources else 1.45)
             self._observe(snapshot)
             return
         jobs.sort(key=lambda job: job[0] != snapshot["active"])
@@ -436,11 +572,28 @@ class AggregateSession:
         self._next_scan = time.monotonic() + 0.49
         complete = threading.Event()
         self._scan_ready = complete
-        threading.Thread(target=self._scan, args=(self._chats, jobs, complete),
-                         name="aggregate-chats", daemon=True).start()
+        # One slot under the session lock. A wake cannot queue scans behind
+        # a slow provider. Reuse its thread during the current viewing session.
+        self._scan_job = (self._chats, jobs, complete, safety)
+        if self._scan_worker is None:
+            self._scan_worker = threading.Thread(target=self._run_scans, name="aggregate-chats", daemon=True)
+            self._scan_worker.start()
+        else:
+            self._scan_turn.notify()
         return complete
 
-    def _scan(self, index, jobs, complete):
+    def _run_scans(self):
+        while True:
+            with self._scan_turn:
+                self._scan_turn.wait_for(lambda: self._scan_job or not self._state["enabled"], timeout=20)
+                if self._scan_job is None:
+                    self._scan_worker = None
+                    return
+                job, self._scan_job = self._scan_job, None
+            self._scan(*job)
+            del job  # Never retain a previous session's index while parked.
+
+    def _scan(self, index, jobs, complete, safety=None):
         # Do not hold the window/session lock during IPC. Leaving the mode
         # immediately invalidates every outstanding read, including avatar data.
         started = time.monotonic()
@@ -462,6 +615,7 @@ class AggregateSession:
                         self._avatars = AvatarCache()
                     avatars = self._avatars
                 try:
+                    self._source_reads += 1
                     read = self._provider.scan(app, pid)
                 except Exception:
                     read = {"status": "unavailable"}
@@ -509,10 +663,13 @@ class AggregateSession:
                                         if baseline == self._state["revision"] else 0)
                     # Unnotified/muted messages still get a bounded safety
                     # scan. Notification and explicit open bypass this delay.
-                    idle = 1.15 if self._idle_scans >= 5 else 0
-                    self._next_scan = max(self._next_scan, started + idle,
+                    self._next_scan = max(self._next_scan, started + self._quiet_period(),
                                           time.monotonic() + min(1.8, elapsed * 1.5))
+                    if safety is not None:
+                        self._next_scan = min(self._next_scan, safety)
             complete.set()
+            with self._signal:
+                self._signal.notify_all()
 
     def _launch_target(self, snapshot, interacted_at):
         # A launch click is a single delayed focus request. Do not take focus
@@ -530,7 +687,10 @@ class AggregateSession:
         return None
 
     def interaction(self, received_at):
-        self._interacted_at = max(self._interacted_at, received_at)
+        previous = self._interacted_at
+        self._interacted_at = max(previous, received_at)
+        if received_at - previous > 2 and self._state["enabled"]:
+            self.notify()
 
     def status(self, *, refresh=False, interacted_at=0, covered=""):
         complete = None
@@ -541,20 +701,26 @@ class AggregateSession:
         if refresh and self._state["enabled"] and self._lock.acquire(blocking=False):
             try:
                 if self._state["enabled"]:
+                    # A busy command may have refused this non-blocking turn.
+                    # Clear a layout hint only after claiming the session lock.
+                    with self._signal:
+                        self._layout_pending = False
                     self._init_windows()
                     snapshot = self._windows.inspect()
                     article = bool(snapshot.get("article"))
                     if self._article != article:
                         self._next_scan = self._idle_scans = 0
                         self._article = article
-                    target = self._launch_target(snapshot, interacted_at)
+                    target = self._launch_target(snapshot, self._interacted_at)
                     self._arrange(snapshot, target, passive=target is None)
+                    self._watch_windows_for_changes(snapshot)
                     self._schedule_pages(snapshot)
                     complete = self._request_scan(snapshot)
             except Exception:
                 # X11 may be restarting. Keep the exit control available and
                 # let the next notification poll retry without losing events.
                 self._last_layout_key = None
+                self._turn_after = time.monotonic() + 1
             finally:
                 self._lock.release()
         if complete:
@@ -593,6 +759,14 @@ class AggregateSession:
                 self._windows.restore()
         except Exception:
             return "restore_failed"
+        if self._watch:
+            self._watch.close()
+            self._watch = None
+        with self._signal:
+            self._dirty.clear()
+            self._consumed = self._notice
+            self._layout_pending = False
+            self._turn_after = self._paint_after = self._foreground_until = 0
         self._last_layout_key = None
         self._native, self._native_owner = "", None
         self._chats = ChatIndex()
@@ -602,6 +776,7 @@ class AggregateSession:
         self._launch_focus = None
         self._publish(enabled=False, active="other", available=[], launching=[], conversations=[], sources={},
                       active_conversation="", native="", coverage={}, inset=0)
+        self._scan_turn.notify()
         self._mark_active(False)
         return ""
 
@@ -937,6 +1112,7 @@ class AggregateSession:
                     return "launch_failed"
                 if child is None:
                     return "already_running"
+                self._next_scan = 0
                 self._launching[app] = (child, time.monotonic() + 30)
                 self._publish(launching=list(self._launching))
             self._launch_focus = (app, snapshot.get("active_id", snapshot["active"]), time.time())

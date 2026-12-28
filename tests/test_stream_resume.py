@@ -1,11 +1,14 @@
 """Video start/stop must preserve decoder references and actual capture state."""
 
 import asyncio
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from tests.test_av1_capture import legacy_settings, server_methods, settings_server
+from tests.test_av1_capture import av1, legacy_settings, server_methods, settings_server
+from tests.test_h264_capture import h264
+from tests.test_hevc_capture import hevc
 from tests.test_input_queue_decoupling import ScriptedWebSocket, _wait_until
 from tests.test_stream_queue_behavior import queue_server
 from tests.test_ws_stats_lifecycle import stats_server
@@ -217,13 +220,18 @@ class VideoResumeTests(unittest.IsolatedAsyncioTestCase):
 
 class SharedVideoResumeTests(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_static_or_striped_refresh_supplies_entry_after_every_local_reset(self):
+        # A legacy adapter without a usable IDR hook still requires a fresh
+        # capture, even with the supported H.264 encoder name.
         for encoder, streaming in (("x264enc", False), ("x264enc-striped", True),
-                                   ("x264enc-striped", False)):
+                                   ("x264enc-striped", False), ("h265enc", True), ("av1enc", True)):
             with self.subTest(encoder=encoder, streaming=streaming):
                 server = resume_server()
                 state = server.display_clients["primary"]
                 state.update(encoder=encoder, h264_streaming_mode=streaming, video_active=True)
-                native = SimpleNamespace(stop_capture=Mock(), request_idr_frame=Mock())
+                idr = Mock()
+                native = SimpleNamespace(stop_capture=Mock())
+                if encoder == "x264enc-striped":
+                    native.request_idr_frame = idr
                 server.capture_instances["primary"] = {"module": native}
                 state["backpressure_task"] = asyncio.create_task(asyncio.Event().wait())
                 async def start(**_):
@@ -235,7 +243,7 @@ class SharedVideoResumeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await server._sync_shared_viewer(viewer))
                     server._start_capture_for_display.assert_awaited_once()
                     native.stop_capture.assert_called_once()
-                    native.request_idr_frame.assert_not_called()
+                    idr.assert_not_called()
                     self.assertEqual(server.broadcasts, ["PIPELINE_RESETTING primary"])
                     viewer.send.assert_not_awaited()
                     self.assertEqual(state["encoder"], encoder)
@@ -257,20 +265,27 @@ class SharedVideoResumeTests(unittest.IsolatedAsyncioTestCase):
         native = SimpleNamespace(stop_capture=Mock(), request_idr_frame=Mock())
         server.capture_instances["primary"] = {"module": native}
         server._restart_capture_for_display_settings_locked = AsyncMock(return_value=None)
-        self.assertTrue(await server._sync_shared_viewer(ScriptedWebSocket()))
-        server._restart_capture_for_display_settings_locked.assert_awaited_once_with("primary")
-        native.request_idr_frame.assert_not_called()
+        # Static mode is a quality setting on Pixelflux 2.2.3. A full-frame
+        # capture can supply both initial and repeat IDRs without a restart.
+        viewer = ScriptedWebSocket()
+        for _ in range(2):
+            self.assertIs(await server._sync_shared_viewer(viewer), True)
+        self.assertEqual([c.args[0] for c in viewer.send.await_args_list], ["PIPELINE_RESETTING primary"] * 2)
+        self.assertEqual(native.request_idr_frame.call_count, 2)
+        native.stop_capture.assert_not_called()
+        server._restart_capture_for_display_settings_locked.assert_not_awaited()
+        self.assertEqual(server.broadcasts, [])
 
     async def test_streaming_fullframe_hevc_and_av1_keep_lightweight_key_request(self):
-        for encoder in ("x264enc", "h265enc", "av1enc"):
-            with self.subTest(encoder=encoder):
+        for encoder, streaming in (("x264enc", True), ("x264enc", False), ("h265enc", False), ("av1enc", False)):
+            with self.subTest(encoder=encoder, streaming=streaming):
                 server = resume_server()
                 state = server.display_clients["primary"]
-                state.update(encoder=encoder, h264_streaming_mode=(encoder == "x264enc"), video_active=True)
+                state.update(encoder=encoder, h264_streaming_mode=streaming, video_active=True)
                 native = SimpleNamespace(stop_capture=Mock(), request_idr_frame=Mock())
                 server.capture_instances["primary"] = {"module": native}
                 viewer = ScriptedWebSocket()
-                await server._sync_shared_viewer(viewer)
+                self.assertIs(await server._sync_shared_viewer(viewer), True)
                 viewer.send.assert_awaited_once_with("PIPELINE_RESETTING primary")
                 native.request_idr_frame.assert_called_once()
                 native.stop_capture.assert_not_called()
@@ -283,7 +298,9 @@ class SharedVideoResumeTests(unittest.IsolatedAsyncioTestCase):
                 state = server.display_clients["primary"]
                 state.update(encoder="x264enc-striped", video_active=True)
                 server.capture_instances["primary"] = {"module": object()}
-                server._restart_capture_for_display_settings_locked = AsyncMock(return_value=None)
+                async def restarted(display):
+                    server.capture_instances[display] = {"module": object()}
+                server._restart_capture_for_display_settings_locked = AsyncMock(side_effect=restarted)
                 await server._reconfigure_lock.acquire()
                 task = asyncio.create_task(server._sync_shared_viewer(ScriptedWebSocket()))
                 await asyncio.sleep(0)
@@ -320,7 +337,7 @@ class SharedVideoResumeTests(unittest.IsolatedAsyncioTestCase):
         state["encoder"] = "av1enc"
         server.capture_instances["primary"] = {"module": native}
         server._reconfigure_lock.release()
-        await asyncio.wait_for(task, 1)
+        self.assertIs(await asyncio.wait_for(task, 1), True)
         server._restart_capture_for_display_settings_locked.assert_not_awaited()
         viewer.send.assert_awaited_once_with("PIPELINE_RESETTING primary")
         native.request_idr_frame.assert_called_once()
@@ -336,6 +353,109 @@ class SharedVideoResumeTests(unittest.IsolatedAsyncioTestCase):
         native.request_idr_frame.assert_not_called()
         self.assertNotIn("primary", server.capture_instances)
         self.assertIsNone(state.get("backpressure_task"))
+
+
+    async def test_stale_owner_or_pause_during_reset_never_requests_a_keyframe(self):
+        for changed in ("owner", "paused", "sleep", "state", "capture", "closed"):
+            with self.subTest(changed=changed):
+                server = resume_server()
+                state = server.display_clients["primary"]
+                state.update(encoder="h265enc", video_active=True)
+                before = SimpleNamespace(request_idr_frame=Mock())
+                after = SimpleNamespace(request_idr_frame=Mock())
+                server.capture_instances["primary"] = {"module": before}
+                viewer = ScriptedWebSocket()
+                async def reset(message):
+                    self.assertEqual(message, "PIPELINE_RESETTING primary")
+                    self.assertFalse(server._reconfigure_lock.locked())
+                    if changed == "owner":
+                        state["ws"] = object()
+                    elif changed == "paused":
+                        state["video_active"] = False
+                    elif changed == "sleep":
+                        server._adaptive_sleeping = True
+                    elif changed == "state":
+                        server.display_clients["primary"] = dict(state)
+                    elif changed == "closed":
+                        server.capture_instances.clear()
+                    else:
+                        server.capture_instances["primary"] = {"module": after}
+                viewer.send.side_effect = reset
+                self.assertIs(await server._sync_shared_viewer(viewer), changed == "capture")
+                self.assertEqual(after.request_idr_frame.call_count, int(changed == "capture"))
+                before.request_idr_frame.assert_not_called()
+                server._start_capture_for_display.assert_not_awaited()
+
+    def test_adapter_rejection_reaches_the_viewer_and_is_not_counted_as_a_key(self):
+        for adapter in (av1.Av1Capture, hevc.HevcCapture, h264.H264Capture):
+            with self.subTest(adapter=adapter.__name__):
+                native = SimpleNamespace(request_idr_frame=Mock(return_value=False))
+                fake = SimpleNamespace(capture=native, _stats=SimpleNamespace(keyframe_requests=0),
+                                       _lock=threading.Lock())
+                self.assertIs(adapter.request_idr_frame(fake), False)
+                native.request_idr_frame.assert_called_once()
+                self.assertEqual(fake._stats.keyframe_requests, 0)
+
+    async def test_disconnect_holds_capture_lock_until_native_key_request_has_finished(self):
+        server = resume_server()
+        server.display_clients["primary"].update(encoder="x264enc", video_active=True)
+        started = threading.Event()
+        finish = threading.Event()
+
+        def key():
+            started.set()
+            if not finish.wait(3):
+                raise TimeoutError()
+
+        server.capture_instances["primary"] = {"module": SimpleNamespace(request_idr_frame=key)}
+        task = asyncio.create_task(server._sync_shared_viewer(ScriptedWebSocket()))
+        try:
+            await asyncio.wait_for(_wait_until(started.is_set), 1)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertTrue(server._reconfigure_lock.locked())
+            self.assertFalse(task.done())
+        finally:
+            finish.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+        self.assertFalse(server._reconfigure_lock.locked())
+        server._start_capture_for_display.assert_not_awaited()
+
+    async def test_shared_start_acknowledges_only_successful_native_resume(self):
+        for paused, result in ((False, False), (False, None), (False, True), (True, True)):
+            with self.subTest(paused=paused, result=result):
+                server, _ = stats_server(gpus=False)
+                controller = ScriptedWebSocket(port=4501)
+                server.ws_handler.__func__.__globals__["active_mk_token"] = None
+                server.clients.add(controller)
+                server.data_ws = controller
+                server.display_clients["primary"] = {"ws": controller, "video_active": not paused}
+                server.capture_instances = {"primary": {"module": object()}}
+                server._sync_shared_viewer = AsyncMock(return_value=result)
+                viewer = ScriptedWebSocket()
+                viewer.request.path = "/#shared"
+                viewer.feed("START_VIDEO")
+                viewer.hang_up()
+                await asyncio.wait_for(server.ws_handler(viewer), 2)
+                self.assertEqual(server._sync_shared_viewer.await_count, 0 if paused else 1)
+                self.assertEqual([c.args[0] for c in viewer.send.await_args_list
+                                  if c.args[0] in ("VIDEO_STARTED", "VIDEO_STOPPED")],
+                                 ["VIDEO_STARTED" if result and not paused else "VIDEO_STOPPED"])
+                server.reconfigure_displays.assert_not_awaited()
+                self.assertIs(server.data_ws, controller)
+
+    async def test_failed_key_request_never_acknowledges_a_noop_restart(self):
+        for result in (False, RuntimeError("device lost")):
+            with self.subTest(result=result):
+                server = resume_server()
+                server.display_clients["primary"].update(encoder="x264enc", video_active=True)
+                request = Mock(side_effect=[result])
+                server.capture_instances["primary"] = {"module": SimpleNamespace(request_idr_frame=request)}
+                server._restart_capture_for_display_settings_locked = AsyncMock(return_value=None)
+                self.assertIs(await server._sync_shared_viewer(ScriptedWebSocket()), False)
+                request.assert_called_once()
+                server._restart_capture_for_display_settings_locked.assert_awaited_once_with("primary")
 
 
 if __name__ == "__main__":

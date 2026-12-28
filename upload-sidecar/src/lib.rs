@@ -564,6 +564,7 @@ struct LocalLinkPushRequest {
 #[derive(Debug, Deserialize)]
 struct LocalLinkPullQuery {
     since: Option<u64>,
+    wait: Option<u8>,
 }
 
 async fn local_link_push(
@@ -582,10 +583,19 @@ async fn local_link_pull(
     State(state): State<AppState>,
     Query(query): Query<LocalLinkPullQuery>,
 ) -> Json<serde_json::Value> {
-    let (events, latest_id) = state.local_links.pull(query.since.unwrap_or(0));
+    let since = query.since.unwrap_or(0);
+    let waited = query.wait == Some(1);
+    if waited {
+        state
+            .local_links
+            .wait_for_change(since, Duration::from_secs(12))
+            .await;
+    }
+    let (events, latest_id) = state.local_links.pull(since);
     Json(serde_json::json!({
         "ok": true,
         "events": events,
+        "waited": waited,
         "latest_id": latest_id,
     }))
 }

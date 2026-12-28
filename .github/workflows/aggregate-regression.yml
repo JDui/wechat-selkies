@@ -12,7 +12,17 @@ on:
       - "root/usr/share/selkies/selkies-dashboard/src/selkies-runtime-overrides.js"
       - "tests/test_aggregate_*.py"
       - "tests/aggregate_browser_*.js"
+      - "tests/test_stream_resume.py"
+      - "tests/test_x11_text_receipt.py"
+      - "tests/test_av1_capture.py"
+      - "tests/test_text_injection_extreme.py"
+      - "tests/test_video_diagnostics.py"
+      - "tests/test_runtime_polling_bounds.js"
       - "tests/aggregate_native_focus.py"
+      - "tests/aggregate_idle_probe.py"
+      - "root/lsiopy/lib/python3.12/site-packages/selkies/selkies.py"
+      - "root/lsiopy/lib/python3.12/site-packages/selkies/*_capture.py"
+      - "root/lsiopy/lib/python3.12/site-packages/selkies/input_handler.py"
 
 permissions:
   contents: read
@@ -33,6 +43,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/aggregate" --ignore-scripts --no-audit --no-fund playwright@1.57.0
           export NODE_PATH="$RUNNER_TEMP/aggregate/node_modules"
           export CHROMIUM_PATH="$(command -v google-chrome)"
+          node tests/test_runtime_polling_bounds.js
           node tests/aggregate_browser_probe.js
           AGGREGATE_BENCHMARK=1 node tests/aggregate_browser_probe.js
 
@@ -46,6 +57,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Verify viewer recovery, text injection and codec diagnostics
+        run: |
+          python -m unittest -v tests.test_stream_resume tests.test_av1_capture tests.test_video_diagnostics \
+            tests.test_text_injection tests.test_text_injection_extreme tests.test_x11_text_receipt \
+            tests.test_h264_capture tests.test_hevc_capture
       - name: Prepare a runner-local test overlay on the verified 3.0.1 runtime
         run: |
           docker build -t "aggregate-check:$GITHUB_SHA" -f - . <<'EOF'
@@ -54,6 +70,10 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
                 thunar gir1.2-gtk-3.0 xterm xfonts-base xdotool >/dev/null
           COPY root/scripts/aggregate_*.py root/scripts/notification_bridge.py /scripts/
+          COPY root/lsiopy/lib/python3.12/site-packages/selkies/selkies.py \
+               root/lsiopy/lib/python3.12/site-packages/selkies/input_handler.py \
+               root/lsiopy/lib/python3.12/site-packages/selkies/*_capture.py \
+               /lsiopy/lib/python3.12/site-packages/selkies/
           COPY root/usr/share/selkies/selkies-dashboard/ /usr/share/selkies/selkies-dashboard/
           EOF
           echo "SELKIES_TEST_IMAGE=aggregate-check:$GITHUB_SHA" >> "$GITHUB_ENV"
@@ -67,6 +87,7 @@ jobs:
               /lsiopy/bin/python3 -m unittest discover -s tests -p test_idle_resources.py -v
               /lsiopy/bin/python3 -m unittest discover -s tests -p "test_aggregate_*.py" -v
               export AXI_AGGREGATE_NATIVE=1 LANG=C.UTF-8
+              timeout 10 /lsiopy/bin/python3 tests/aggregate_idle_probe.py
               unset AT_SPI_BUS_ADDRESS NO_AT_BRIDGE
               timeout 25 dbus-run-session -- /usr/bin/python3 tests/aggregate_native_focus.py
             '

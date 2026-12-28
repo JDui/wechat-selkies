@@ -1,7 +1,7 @@
 // Regression test for the scroll-preserving list renderer in
 // selkies-runtime-overrides.js.
 //
-// The notification list re-renders every 3s and the link history every 2s. Both
+// The notification list and link history refresh together while open. Both
 // used to wipe innerHTML unconditionally, which collapsed scrollHeight for one
 // frame so the browser clamped scrollTop back to 0 - the list visibly bounced to
 // the top while the user was scrolling it. This test extracts the shipped
