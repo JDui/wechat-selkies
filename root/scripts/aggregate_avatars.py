@@ -158,6 +158,10 @@ class AvatarCache:
 
     def __init__(self):
         self._cache = {}
+        # Encoded-only second tier. Evicting a hot pixel buffer need not
+        # make a previously verified portrait disappear during resampling.
+        self._warm = {}
+        self._stable = {}
         self._attempts = {}
         self._retry = {}
         self._round = 0
@@ -175,6 +179,8 @@ class AvatarCache:
 
     def clear(self):
         self._cache.clear()
+        self._warm.clear()
+        self._stable.clear()
         self._attempts.clear()
         self._retry.clear()
         self._atoms.clear()
@@ -303,7 +309,30 @@ class AvatarCache:
             del self._retry[next(iter(self._retry))]
         return {i: candidates[i] for i in chosen}
 
-    def augment(self, app, pid, xid, rows, list_rect, *, verify=None):
+    def _remember(self, identity, now, data, version, pixels):
+        previous = self._cache.pop(identity, None)
+        if previous and previous[1] == data and previous[2] == version:
+            self._stable[identity] = min(3, self._stable.get(identity, 0) + 1)
+        else:
+            self._stable.pop(identity, None)
+        self._warm.pop(identity, None)
+        self._cache[identity] = (now, data, version, pixels)
+        while len(self._cache) > 96:
+            key = next(iter(self._cache))
+            self._stable.pop(key, None)
+            self._warm[key] = self._cache.pop(key)[:3]
+        while len(self._warm) > 192:
+            del self._warm[next(iter(self._warm))]
+
+    def _fresh(self, identity, cached, version, now, foreground):
+        if cached[2] != version:
+            return False
+        # New or changing pictures keep the fast cadence. Stable pictures
+        # verified repeatedly need fewer X11 reads, especially in the back.
+        backoff = self._stable.get(identity, 0) * (2 if foreground else 5)
+        return now - cached[0] < _RECHECK + backoff
+
+    def augment(self, app, pid, xid, rows, list_rect, *, verify=None, foreground=True):
         listing = _box(list_rect)
         if not listing or app not in CLASSES or not pid or not xid:
             return {}
@@ -313,9 +342,11 @@ class AvatarCache:
             with self._version_lock:
                 version = self._version
             now = time.monotonic()
-            for identity, (sampled, *_) in tuple(self._cache.items()):
-                if now - sampled >= _KEEP:
-                    del self._cache[identity]
+            for cache in (self._cache, self._warm):
+                for identity, value in tuple(cache.items()):
+                    if now - value[0] >= _KEEP:
+                        del cache[identity]
+                        self._stable.pop(identity, None)
             keys = Counter(row.get("key") for row in rows)
             painted = _painted_cells(app, rows, listing) if verify else set()
             for row in rows:
@@ -330,12 +361,12 @@ class AvatarCache:
                 # Keep the actual slot, position and full conversation fingerprint.
                 identity = (app, pid, xid, key, data["title"], data["preview"], data["time"],
                             row.get("position"))
-                cached = self._cache.get(identity)
+                cached = self._cache.get(identity) or self._warm.get(identity)
                 if cached:
                     # Keep the last verified image during short occlusions and
                     # while a fresh avatar is still being decoded by the app.
                     result[key] = cached[1]
-                    if cached[2] == version and now - cached[0] < _RECHECK:
+                    if self._fresh(identity, cached, version, now, foreground):
                         continue
                 if row.get("showing") is not False and (verify or row.get("avatar_rect")):
                     rect = _avatar(row, listing, painted=key in painted)
@@ -403,10 +434,7 @@ class AvatarCache:
                     if data and identity[3] in live:
                         self._retry.pop(identity, None)
                         result[identity[3]] = data
-                        self._cache.pop(identity, None)
-                        self._cache[identity] = (now, data, version, pixels)
-                while len(self._cache) > 96:
-                    del self._cache[next(iter(self._cache))]
+                        self._remember(identity, now, data, version, pixels)
             return result
         except Exception:
             # Losing the display or a window during a scan must not affect chat.

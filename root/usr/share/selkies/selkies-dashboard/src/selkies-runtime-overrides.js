@@ -3319,6 +3319,7 @@
       syncUnreadDockState();
       renderDebugToolsSection();
     });
+    var resumePoll;
     var poll = function () {
       if (!window.fetch || notificationPollInFlight) return;
       notificationPollInFlight = true;
@@ -3328,6 +3329,14 @@
       if (knownAggregate && window.selkiesAggregate.enabled) {
         pollHeaders["X-Selkies-Avatar-Revision"] = String(revision);
       }
+      var wait = false;
+      var rearm = false;
+      if (window.selkiesAggregate?.protocol === 2 && window.selkiesAggregate.enabled) {
+        pollHeaders["X-Selkies-Delta"] = "2";
+        wait = !!knownAggregate && !document.hidden;
+        if (wait) knownAggregate += "&wait=1";
+      }
+      var receive = window.selkiesAggregate?.receiver?.();
       var covered = window.selkiesAggregate && window.selkiesAggregate.covered;
       if (covered === "wechat" || covered === "qq") knownAggregate += "&aggregate_covered=" + covered;
       window
@@ -3344,7 +3353,9 @@
         })
         .then(function (payload) {
           if (!payload || !payload.ok) return;
-          if (payload.aggregate && window.selkiesAggregate) window.selkiesAggregate.sync(payload.aggregate);
+          rearm = wait && !!payload.metrics;
+          if (payload.metrics) window.selkiesAggregate?.serverMetrics?.(payload.metrics);
+          if (payload.aggregate && window.selkiesAggregate) (receive || window.selkiesAggregate.sync)(payload.aggregate);
           var latest = parseTimestamp(payload.latest_id);
           if (payload.reset_required || latest < notificationCursor) {
             // Notification IDs restart with the bridge.
@@ -3369,6 +3380,12 @@
         .catch(function () {})
         .finally(function () {
           notificationPollInFlight = false;
+          // Renew only a successful negotiated wait. Legacy servers, errors
+          // and hidden tabs use the bounded interval below.
+          if (rearm && !document.hidden && window.selkiesAggregate?.enabled) {
+            window.clearTimeout(resumePoll);
+            resumePoll = window.setTimeout(poll, 65);
+          }
         });
     };
     poll();
@@ -7181,6 +7198,7 @@
       '<div class="selkies-tool-group-body">' +
       '<label class="selkies-tool-row"><span>\u81ea\u52a8\u5206\u5c4f</span><input type="checkbox" data-debug-toggle="auto-split"></label>' +
       '<label class="selkies-tool-row"><span>网速与往返延迟</span><input type="checkbox" data-debug-toggle="dock-network-monitor"></label>' +
+      '<output class="selkies-aggregate-performance" data-aggregate-performance hidden></output>' +
       '<label class="selkies-tool-row"><span>工具栏剪贴板按钮</span><input type="checkbox" data-debug-toggle="bottom-clipboard-buttons"></label>' +
       '<label class="selkies-tool-row"><span>\u5feb\u6377 Bar \u4f4d\u7f6e</span><select data-debug-select="bottom-dock-position"><option value="bottom">\u5e95\u90e8</option><option value="top">\u9876\u90e8</option></select></label>' +
       "</div></details>" +
@@ -7346,6 +7364,17 @@
     var modeReady = !!(aggregate && aggregate.ready);
     var modeBusy = !!(aggregate && aggregate.busy);
     var canLeave = !!(aggregate && aggregate.canLeave);
+    var stats = section.querySelector("[data-aggregate-performance]");
+    if (stats) {
+      stats.hidden = !aggregated;
+      if (aggregated && aggregate.metrics) {
+        var sample = aggregate.metrics();
+        var line = "聚合 · " + sample.mounted + "/" + sample.total + " 行 · 切换 P95 " +
+          (sample.open.p95 ?? "—") + " ms · 同步 P95 " + (sample.sync.p95 ?? "—") +
+          " ms · 扫描 " + (sample.server.lastScanMs ?? "—") + " ms · 增量 " + sample.delta + " 次";
+        if (line !== stats.textContent) stats.textContent = line;
+      }
+    }
     var debugSignature = [
       aggregated ? "aggregate" : "desktop",
       modeReady ? "1" : "0",
@@ -8150,6 +8179,11 @@
       window.selkiesAggregate.init(shell, {
         url: notificationApiPath("aggregate"),
         settings: openAggregateTools,
+        focusInput: function () {
+          if (!imeCompositionActive && !assistComposing && !document.querySelector(".sidebar.is-open")) {
+            focusKeyboardAssist(true);
+          }
+        },
         unreadChanged: syncUnreadDockState,
         acknowledge: function (app, through) { setUnreadState(app, false, through); },
         before: function (action) {

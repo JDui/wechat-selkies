@@ -45,18 +45,39 @@
   let hooks, shell, rail, backdrop, modeButton, search, list, empty, scroll, stack, body, resume, edgePlate;
   let frame, sweep, menu, menuTarget;
   let state = { enabled: false, active: "other", available: [], launching: [], revision: -1 };
-  let visible = false, drawer = false, busy = false, queued = null;
+  let visible = false, drawer = false, busy = false, queued = null, queuedAt = 0;
   let navigation = null, openingId = "", pendingAction = "";
   let needPictures = false;
-  let railGeometry = "", listRevision = -1, observedSurface, resizeObserver;
+  let railGeometry = "", railLayout = "", listRevision = -1, observedSurface, resizeObserver;
   let unread = { wechat: false, qq: false };
   let indexedUnread = new Set(), quietUnread = new Set();
   let dragging = false, deferredSnapshot = null;
   let revealTimer, coveredAt = 0, edgeMotion;
   let returnPosition = null;
   const rows = new Map();
-  let renderedOrder = [];
-  let selectedId = "";
+  let filtered = [], firstMounted = 0, pitch = 58, filterKey = "";
+  let selectedId = "", byToken = new Map(), visibleHeight = 0, visibleWidth = 0;
+  const searchable = new WeakMap();
+  const spareRows = new Map();
+  const overscan = 7;
+  let mountedEnd = 0;
+  const samples = { open: [], sync: [], full: 0, delta: 0, resync: 0, skipped: 0, server: {} };
+  function record(name, start) {
+    const times = samples[name];
+    if (times.length >= 80) times.shift();
+    times.push(performance.now() - start);
+  }
+  function metrics() {
+    const timing = times => {
+      const sorted = times.slice().sort((a, b) => a - b);
+      const percentile = fraction => sorted.length ?
+        Math.round(sorted[Math.ceil(sorted.length * fraction) - 1] * 10) / 10 : null;
+      return { count: sorted.length, p50: percentile(.5), p95: percentile(.95) };
+    };
+    return { open: timing(samples.open), sync: timing(samples.sync), mounted: rows.size,
+      total: byToken.size, full: samples.full, delta: samples.delta, resync: samples.resync,
+      skipped: samples.skipped, server: { ...samples.server } };
+  }
   const iconRetries = new Map();
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const moving = new Map();
@@ -154,6 +175,7 @@
   }
 
   function label(node, text) {
+    if (node.title === text && node.getAttribute("aria-label") === text) return;
     node.title = text;
     node.setAttribute("aria-label", text);
   }
@@ -274,6 +296,11 @@
     const platform = apps[item.app];
     const count = Math.max(0, Number(item.unread) || 0);
     const muted = Boolean(item.muted);
+    if (!last || item.preview !== last.preview) renderPreview(node.querySelector(".aggregate-preview"), item.preview || "");
+    if (!last || item.time !== last.time) node.querySelector(".aggregate-time").textContent = item.time || "";
+    if (last && item.title === last.title && item.app === last.app && item.avatar === last.avatar &&
+        item.unread === last.unread && item.muted === last.muted && item.pinned === last.pinned &&
+        item.supplemental === last.supplemental) return;
     label(node, [platform, item.title, item.pinned ? "置顶" : "", count ? count + " 条未读" : "", muted ? "免打扰" : "",
       item.supplemental ? "自动补读的会话，打开时需在原生列表中定位" : ""]
       .filter(Boolean).join(" · "));
@@ -282,16 +309,16 @@
     node.querySelector(".aggregate-pin").hidden = !item.pinned;
     node.dataset.muted = muted ? "1" : "0";
     node.dataset.supplemental = item.supplemental ? "1" : "0";
-    const initial = Array.from(item.title.trim())[0] || platform[0];
     const fallback = node.querySelector(".aggregate-initial");
-    fallback.textContent = initial;
-    node.querySelector(".aggregate-avatar").dataset.tone = initial.codePointAt(0) % 6;
+    if (!last || last.title !== item.title || last.app !== item.app) {
+      const initial = Array.from(item.title.trim())[0] || platform[0];
+      fallback.textContent = initial;
+      node.querySelector(".aggregate-avatar").dataset.tone = initial.codePointAt(0) % 6;
+      node.querySelector(".aggregate-chat-title").textContent = item.title;
+    }
     const icon = node.querySelector(".aggregate-platform");
     if (!last || item.app !== last.app) icon.src = item.app + "-icon.png";
     updatePortrait(node, item, last, fallback);
-    node.querySelector(".aggregate-chat-title").textContent = item.title;
-    node.querySelector(".aggregate-time").textContent = item.time || "";
-    if (!last || item.preview !== last.preview) renderPreview(node.querySelector(".aggregate-preview"), item.preview || "");
     node.querySelector(".aggregate-muted").hidden = !muted || count > 0;
     const badge = node.querySelector(".aggregate-unread");
     badge.hidden = !count;
@@ -304,6 +331,7 @@
     return state.sources?.[app] || "loading";
   }
 
+  const sourceDisplay = new Map();
   function renderSource(app) {
     const node = rail.querySelector('[data-aggregate-action="' + app + '"]');
     const status = sourceStatus(app);
@@ -312,6 +340,10 @@
     const kind = available && coverage ? coverage.kind : status;
     const read = Number.isSafeInteger(coverage?.read) ? coverage.read : 0;
     const total = Number.isSafeInteger(coverage?.total) ? coverage.total : null;
+    const signature = [status, kind, !!state.coverage, !!coverage, read, total, coverage?.found,
+      coverage?.backfill, unread[app], quietUnread.has(app)].join("/");
+    if (sourceDisplay.get(app) === signature) return;
+    sourceDisplay.set(app, signature);
     // Older bridges can only focus their main window. Never invent a total
     // from the number of rendered rows or describe a source as exhaustive.
     node.hidden = !state.coverage && status === "ready";
@@ -359,15 +391,20 @@
     label(node, [apps[app], detail, action].filter(Boolean).join(" · "));
   }
 
-  function filterRows() {
-    // A folded rail has no search field. Show all avatars until re-expanded.
-    const query = rail.dataset.folded === "1" ? "" : search.value.trim().toLowerCase();
-    let matches = 0;
-    for (const { node, text } of rows.values()) {
-      const hidden = Boolean(query && !text.includes(query));
-      if (node.hidden !== hidden) node.hidden = hidden;
-      if (!hidden) matches++;
+  function matchesQuery(item) {
+    let text = searchable.get(item);
+    if (text === undefined) {
+      text = [apps[item.app], item.title, item.preview].join(" ").toLowerCase();
+      searchable.set(item, text);
     }
+    return text.includes(filterKey);
+  }
+
+  function filterRows() {
+    renderChats("filter");
+  }
+
+  function showEmpty(matches) {
     const sources = Object.keys(apps).map(sourceStatus);
     empty.hidden = matches !== 0;
     const inClient = state.coverage ? "点击上方微信或 QQ，打开原生会话列表。" : "请打开客户端的会话页。";
@@ -427,65 +464,137 @@
     if (Math.abs(offset - entry.offset) > 0.5) scroll.scrollTop += offset - entry.offset;
   }
 
-  function renderChats() {
-    if (listRevision === state.revision) return;
-    listRevision = state.revision;
-    const entries = state.enabled ? state.conversations || [] : [];
-    const reordered = entries.length !== renderedOrder.length ||
-      entries.some((item, i) => item.id !== renderedOrder[i]);
-    const prior = reordered && renderedOrder.length && !document.hidden && !dragging &&
+  // A row always occupies its button plus bottom margin. The folded
+  // avatar can shrink in a narrow viewport, so use the actual inner width.
+  function rowPitch() {
+    return rail.dataset.folded === "1" && list.clientWidth ? Math.min(50, list.clientWidth) + 8 : 58;
+  }
+
+  function retain(row) {
+    const node = row.node;
+    moving.get(node)?.cancel();
+    if (menuTarget === node) closeMenu();
+    node.remove();
+    // Reuse recently decoded portraits when scrolling back. Never reuse a
+    // node across recipients, account changes, or a discarded snapshot.
+    if (byToken.get(row.item.id) === row.item) spareRows.set(row.item.id, row);
+    if (spareRows.size > 32) spareRows.delete(spareRows.keys().next().value);
+  }
+
+  function renderWindow(top, animate = false, force = false) {
+    const count = filtered.length;
+    const height = visibleHeight || scroll.clientHeight || 580;
+    const start = Math.max(0, Math.min(count, Math.floor(top / pitch)));
+    const end = Math.min(count, Math.ceil((top + height) / pitch));
+    if (!force && start >= firstMounted && end <= mountedEnd &&
+        (firstMounted === 0 || start - firstMounted >= 3) &&
+        (mountedEnd === count || mountedEnd - end >= 3)) return;
+    const size = Math.max(24, Math.ceil(height / pitch) + overscan * 2 + 1);
+    const fits = count <= size + 3;
+    const left = fits ? 0 : Math.max(0, Math.min(count - size, start - overscan));
+    const right = fits ? count : Math.min(count, left + size);
+    const windowRows = filtered.slice(left, right);
+    const ids = new Set(windowRows.map(item => item.id));
+    const prior = animate && rows.size && !document.hidden && !dragging &&
       !reduceMotion?.matches && !returnPosition ? visibleRows() : null;
     if (prior) for (const button of prior.keys()) moving.get(button)?.cancel();
-    const ids = reordered ? new Set(entries.map(item => item.id)) : null;
     const focused = document.activeElement;
-    const fromList = list.contains(focused);
-    const anchor = reordered && state.enabled && !returnPosition ? captureAnchor() : [];
-    if (reordered) for (const [id, row] of rows) {
+    const fromList = focused !== document.body && list.contains(focused);
+    for (const [id, row] of rows) {
       if (!ids.has(id)) {
-        row.node.remove();
+        retain(row);
         rows.delete(id);
       }
     }
-    if (reordered) renderedOrder = entries.map(item => item.id);
-    if (selectedId && selectedId !== state.active_conversation) {
-      rows.get(selectedId)?.node.setAttribute("aria-pressed", "false");
-    }
-    selectedId = state.active_conversation;
-    // Reuse buttons while updates move rows to the top. Focus, pointer
-    // targets and the scroll position shouldn't reset on each snapshot.
-    let previous = null;
-    for (const item of entries) {
-      if (!Object.hasOwn(apps, item.app) || !item.id || !item.title) continue;
+    firstMounted = left;
+    mountedEnd = right;
+    list.style.paddingTop = (left * pitch) + "px";
+    list.style.paddingBottom = ((count - right) * pitch) + "px";
+    let before = list.firstElementChild;
+    for (const item of windowRows) {
       let row = rows.get(item.id);
       if (!row) {
-        row = { node: createRow(item) };
+        row = spareRows.get(item.id) || { node: createRow(item) };
+        spareRows.delete(item.id);
         rows.set(item.id, row);
       }
-      const node = row.node;
-      const last = row.item;
-      if (!last || ["app", "title", "preview", "time", "unread", "muted", "avatar", "supplemental", "pinned"]
-        .some(key => last[key] !== item[key])) {
-        updateRow(node, item, last);
+      const { node, item: last } = row;
+      if (item !== last) {
+        if (!last || ["app", "title", "preview", "time", "unread", "muted", "avatar", "supplemental", "pinned"]
+          .some(key => last[key] !== item[key])) updateRow(node, item, last);
         row.item = item;
-        row.text = [apps[item.app], item.title, item.preview].join(" ").toLowerCase();
       }
-      if (!last || item.id === selectedId) node.setAttribute("aria-pressed", String(item.id === selectedId));
-      if (reordered || !last) {
-        const before = previous ? previous.nextElementSibling : list.firstElementChild;
-        if (node !== before) list.insertBefore(node, before);
-      }
-      previous = node;
+      const pressed = String(item.id === state.active_conversation);
+      if (node.getAttribute("aria-pressed") !== pressed) node.setAttribute("aria-pressed", pressed);
+      if (openingId === item.id) node.dataset.opening = "1";
+      else if (node.dataset.opening) delete node.dataset.opening;
+      if (node !== before) list.insertBefore(node, before);
+      before = node.nextElementSibling;
     }
-    if (!state.enabled) {
-      search.value = "";
-      scroll.scrollTop = 0;
-    }
-    filterRows();
-    restoreAnchor(anchor);
-    animateOrder(prior);
-    if (fromList && document.activeElement !== focused && state.enabled && focused.isConnected && !focused.hidden) {
+    // All spacer and button mutations happen before changing the scrollbar.
+    if (scroll.scrollTop !== top) scroll.scrollTop = top;
+    if (fromList && focused.isConnected && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });
+    } else if (fromList && !focused.isConnected && state.enabled && !rail.hidden) {
+      scroll.focus({ preventScroll: true });
     }
+    animateOrder(prior);
+  }
+
+  function renderChats(reason) {
+    const query = rail.dataset.folded === "1" ? "" : search.value.trim().toLowerCase();
+    if (!reason && listRevision === state.revision && query === filterKey) return;
+    const nextSelected = state.active_conversation;
+    if (!reason && state.enabled && !query && !filterKey && filtered === state.conversations) {
+      listRevision = state.revision;
+      if (selectedId !== nextSelected) {
+        rows.get(selectedId)?.node.setAttribute("aria-pressed", "false");
+        rows.get(nextSelected)?.node.setAttribute("aria-pressed", "true");
+        selectedId = nextSelected;
+      }
+      showEmpty(filtered.length);
+      return;
+    }
+    selectedId = nextSelected;
+    const previous = filtered, oldPitch = pitch;
+    let top = returnPosition?.top ?? scroll.scrollTop;
+    const index = Math.floor(top / oldPitch);
+    const filtering = query !== filterKey;
+    filterKey = query;
+    listRevision = state.revision;
+    const entries = state.enabled ? state.conversations || [] : [];
+    filtered = query ? entries.filter(matchesQuery) : entries;
+    const reordered = previous !== filtered && (previous.length !== filtered.length ||
+      filtered.some((item, i) => item.id !== previous[i].id));
+    if (reason || !visibleHeight) pitch = rowPitch();
+    if (!state.enabled || filtering && reason === "search") {
+      if (!state.enabled) search.value = "";
+      top = 0;
+    } else if (top && !filtering && (reordered || oldPitch !== pitch)) {
+      // Restore by token, not DOM identity. A batch can move a row farther
+      // than the overscan, and the former anchor may no longer be mounted.
+      for (let i = index; i < Math.min(index + 3, previous.length); i++) {
+        const found = filtered.findIndex(item => item.id === previous[i].id);
+        if (found >= 0) {
+          top = Math.max(0, found * pitch + top - i * oldPitch);
+          break;
+        }
+      }
+    }
+    showEmpty(filtered.length);
+    renderWindow(top, reordered && !filtering, true);
+    if (returnPosition) returnPosition.top = top;
+  }
+
+  function revealRow(index) {
+    if (!filtered[index]) return null;
+    const top = index * pitch;
+    const destination = Math.max(0, Math.min(top, Math.max(scroll.scrollTop,
+      top + pitch - scroll.clientHeight)));
+    renderWindow(destination, false, true);
+    const node = rows.get(filtered[index].id)?.node;
+    node?.scrollIntoView({ block: "nearest" });
+    return node;
   }
 
   function positionRail() {
@@ -508,6 +617,12 @@
     const compact = !overlay && reserved < 188;
     const oldFolded = rail.dataset.folded;
     const folded = overlay ? !drawer : compact;
+    const showFrame = Object.hasOwn(apps, state.active) && sourceHasChats(state.active);
+    const layout = [reserved, folded, overlay, edge, drawer, width, rect?.left, rect?.top,
+      rect?.height || window.innerHeight, showFrame].join("/");
+    if (railLayout === layout && railGeometry && frame.hidden === !showFrame &&
+        oldFolded === (folded ? "1" : "0") && backdrop.hidden === !drawer) return;
+    railLayout = layout;
     const changing = oldFolded !== undefined && (oldFolded === "1") !== folded;
     const previous = changing && railGeometry && !reduceMotion?.matches && stack.animate ?
       { box: stack.getBoundingClientRect(), listTop: list.getBoundingClientRect().top } : null;
@@ -520,7 +635,7 @@
     rail.style.setProperty("--rail-left", (edge ? 0 : Math.max(0, rect?.left || 0)) + "px");
     // This is a visual cutout only. Neither the canvas nor Selkies' input
     // overlay is transformed. Never cover a viewer, dialog or sign-in page.
-    frame.hidden = !Object.hasOwn(apps, state.active) || !sourceHasChats(state.active);
+    frame.hidden = !showFrame;
     if (!frame.hidden) {
       const offset = edge ? 0 : reserved;
       Object.assign(frame.style, {
@@ -567,7 +682,7 @@
   function render() {
     if (!shell) return;
     const enabled = state.enabled;
-    shell.dataset.aggregate = enabled ? "1" : "0";
+    if (shell.dataset.aggregate !== (enabled ? "1" : "0")) shell.dataset.aggregate = enabled ? "1" : "0";
     // Move the actual dock, including its live stats, clipboard controls and
     // download receiver. Desktop collapse/position preferences stay intact.
     if (enabled && !rail.contains(shell)) {
@@ -601,7 +716,7 @@
       if (fromKeyboard) resume.focus({ preventScroll: true });
       window.dispatchEvent(new Event("selkies-aggregate-geometry"));
     }
-    rail.dataset.native = native;
+    if (rail.dataset.native !== native) rail.dataset.native = native;
     if (native) return;
     const restoreFocus = document.activeElement === resume;
     resume.hidden = true;
@@ -636,30 +751,85 @@
     expand.dataset.quiet = quietUnread.size ? "1" : "0";
   }
 
-  function sync(next) {
+  // A delta is relative to exactly one acknowledged snapshot. Reconstruct
+  // separately before publishing, including when a poll races a click.
+  function mergeDelta(delta, base, tokens) {
+    if (delta.base !== base.revision || !Array.isArray(delta.rows)) return null;
+    const before = base.conversations || [];
+    if (!delta.order && !delta.rows.length) return before;
+    const changes = new Map();
+    for (const item of delta.rows) {
+      if (!item?.id || !item.title || !Object.hasOwn(apps, item.app) || changes.has(item.id)) return null;
+      changes.set(item.id, item);
+    }
+    if (!delta.order) {
+      if (delta.rows.some(row => !tokens.has(row.id))) return null;
+      return before.map(item => changes.get(item.id) || item);
+    }
+    if (!Array.isArray(delta.order)) return null;
+    const merged = [], seen = new Set();
+    for (const span of delta.order) {
+      if (typeof span === "string") {
+        if (!changes.has(span) || seen.has(span)) return null;
+        seen.add(span);
+        merged.push(changes.get(span));
+      } else {
+        if (!Array.isArray(span) || span.length !== 2 || !span.every(Number.isSafeInteger) ||
+            span[0] < 0 || span[1] < 1 || span[0] + span[1] > before.length) return null;
+        for (let i = span[0]; i < span[0] + span[1]; i++) {
+          const item = before[i];
+          if (seen.has(item.id)) return null;
+          seen.add(item.id);
+          merged.push(changes.get(item.id) || item);
+        }
+      }
+    }
+    return delta.rows.every(item => seen.has(item.id)) ? merged : null;
+  }
+
+  function requireSnapshot() {
+    needPictures = true;
+    samples.resync++;
+  }
+
+  function receiver() {
+    // Poll and command responses can arrive in either order. Keep only the
+    // in-flight request's immutable base, never a history of chat data.
+    const base = state, tokens = byToken;
+    return next => sync(next, base, tokens);
+  }
+
+  function sync(next, base = state, tokens = byToken) {
     if (!next || typeof next.enabled !== "boolean" || !Array.isArray(next.available) ||
         !Number.isSafeInteger(next.revision) || next.revision <= state.revision) return;
     // Keep the recipient still under a held drag. Avatar deltas are relative
     // to the last rendered revision until release.
     if (dragging && next.enabled && !next.native && !state.native && state.enabled &&
         state.inset === next.inset) {
-      if (!deferredSnapshot || next.revision > deferredSnapshot.revision) deferredSnapshot = next;
+      if (!deferredSnapshot || next.revision > deferredSnapshot.next.revision) deferredSnapshot = { next, base, tokens };
       return;
     }
-    // A true avatar marker confirms that this exact image has remained
-    // current since our request. Use the snapshot even during a native
-    // visit, when the rendered DOM deliberately trails the server state.
-    let prior;
-    for (const item of next.conversations || []) {
+    const started = performance.now();
+    const delta = next.delta;
+    if (delta) {
+      const conversations = mergeDelta(delta, base, tokens);
+      if (!conversations) return requireSnapshot();
+      next = { ...next, conversations };
+      delete next.delta;
+    }
+    // Markers are relative to a verified token. Never restore by title.
+    for (const item of delta?.rows || next.conversations || []) {
       if (item.avatar !== true) continue;
-      prior ||= new Map((state.conversations || []).map(row => [row.id, row]));
-      const known = prior.get(item.id);
-      if (!known || known.app !== item.app || typeof known.avatar !== "string") {
-        // Ask for a complete snapshot next poll. Never fill a gap by name.
-        needPictures = true;
-        return;
-      }
+      const known = tokens.get(item.id);
+      if (!known || known.app !== item.app || typeof known.avatar !== "string") return requireSnapshot();
       item.avatar = known.avatar;
+    }
+    if (delta) samples.delta++;
+    else samples.full++;
+    const listChanged = next.conversations !== state.conversations;
+    if (listChanged) {
+      byToken = new Map((next.conversations || []).map(item => [item.id, item]));
+      for (const [id, row] of spareRows) if (byToken.get(id) !== row.item) spareRows.delete(id);
     }
     needPictures = false;
     const changed = state.revision < 0 || next.enabled !== state.enabled;
@@ -668,13 +838,17 @@
     const missing = state.launching.filter(app => next.enabled && !next.available.includes(app) &&
       !(next.launching || []).includes(app));
     state = { ...next, launching: next.launching || [] };
-    const alerts = new Set((state.conversations || []).filter(item => item.unread > 0 && !item.muted)
-      .map(item => item.app));
+    const alerts = listChanged ? new Set() : indexedUnread;
+    if (listChanged) {
+      quietUnread = new Set();
+      for (const item of state.conversations || []) {
+        if (item.unread > 0) (item.muted ? quietUnread : alerts).add(item.app);
+      }
+    }
     const alertsChanged = changed || Object.keys(apps).some(app => alerts.has(app) !== indexedUnread.has(app));
     indexedUnread = alerts;
-    quietUnread = new Set((state.conversations || []).filter(item => item.muted && item.unread > 0)
-      .map(item => item.app));
     render();
+    record("sync", started);
     if (alertsChanged) hooks?.unreadChanged?.();
     if (changed && next.enabled) restorePlatformIcons();
     if (changed && wasReady && visible) {
@@ -690,28 +864,45 @@
   // A slow, explicit page search must yield if the user returns to typing
   // or chooses a different destination. Aborting fetch alone leaves a live
   // server-side search that could otherwise steal focus several seconds later.
+  let viewer = "", sequence = 0, interaction = 0;
   function cancelNavigation() {
     if (!navigation || navigation.cancelled) return;
     navigation.cancelled = true;
+    if (navigation.controller) navigation.controller.abort();
     window.fetch(hooks.url, {
       method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
       signal: AbortSignal.timeout(2500),
-      body: JSON.stringify({ action: "cancel_open", id: navigation.id })
+      body: JSON.stringify({ action: "cancel_open", id: navigation.id, ...navigation.identity })
     }).catch(() => {});
   }
 
   // Serialize mutations. During a round trip retain only the latest choice,
   // but don't let a trailing interaction override an explicit exit request.
-  async function send(command) {
+  async function send(command, requested = performance.now()) {
     if (busy) {
       if (pendingAction === "leave" || queued?.action === "leave") return;
       if (command.action === "open" && command.id === openingId && !navigation?.cancelled) {
         if (queued?.action === "open") queued = null;
+        clearTimeout(navigation?.preempt);
+        if (navigation) navigation.preempt = 0;
         return;
       }
-      if (navigation && command.id !== navigation.id) cancelNavigation();
+      if (navigation && command.id !== navigation.id) {
+        if (command.action === "open" && navigation.controller) {
+          // Coalesce a burst locally. The next sequence also supersedes the
+          // old intent server-side, even if it arrives before the first one.
+          const prior = navigation;
+          prior.preempt ||= setTimeout(() => {
+            if (navigation !== prior || queued?.action !== "open") return;
+            prior.cancelled = true;
+            prior.controller.abort();
+            samples.skipped++;
+          }, 44);
+        } else cancelNavigation();
+      }
       queued = command;
+      queuedAt = requested;
       if (command.action === "leave") {
         render();
         hooks.changed();
@@ -725,32 +916,50 @@
     hooks.before(command.action);
     if (openingId) rail.setAttribute("aria-busy", "true");
     else render();
-    const pending = command.action === "open" && rows.get(command.id);
-    const destination = pending?.item?.app || command.app;
-    const switching = pending && command.id !== state.active_conversation;
+    const gesture = interaction;
+    const item = openingId && byToken.get(openingId);
+    const pending = item && rows.get(openingId);
+    const destination = item?.app || command.app;
+    const switching = item && command.id !== state.active_conversation;
     if (pending) pending.node.dataset.opening = "1";
-    const locating = pending && (pending.item.supplemental ||
-      state.coverage?.[pending.item.app]?.backfill === "running");
+    const locating = item && (item.supplemental ||
+      state.coverage?.[item.app]?.backfill === "running");
+    const modern = state.protocol === 2;
+    if (openingId && modern) {
+      viewer ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      navigation = { id: command.id, identity: { viewer, seq: ++sequence },
+        controller: new AbortController() };
+    }
     // Off-screen searches may take seconds. Give those exactly one sweep
     // on verified arrival, and start fast transitions with the dispatch.
     const sweepOnArrival = locating || frame.hidden;
     if (switching && !sweepOnArrival) sweepChat(destination);
-    if (locating) {
-      navigation = { id: command.id, cancelled: false };
+    if (locating && pending) {
+      navigation ||= { id: command.id, cancelled: false };
       pending.node.setAttribute("aria-busy", "true");
       // A quick jump should keep the original preview in place.
       navigation.timer = window.setTimeout(() => pending.node.dataset.locating = "1", 550);
     }
+    const operation = navigation;
+    const timeout = AbortSignal.timeout(locating ? 25000 : 6500);
+    const expire = () => operation.controller.abort();
+    if (operation?.controller) timeout.addEventListener("abort", expire, { once: true });
     try {
+      const receive = receiver();
       const response = await window.fetch(hooks.url, {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest",
+          ...(modern ? { "X-Selkies-Delta": "2" } : {}),
           ...(!needPictures && state.enabled ? { "X-Selkies-Avatar-Revision": String(state.revision) } : {}) },
-        signal: AbortSignal.timeout(locating ? 25000 : 6500), body: JSON.stringify(command)
+        signal: operation?.controller?.signal || timeout,
+        body: JSON.stringify(operation?.identity ?
+          { ...command, ...operation.identity, focus_input: true } : command)
       });
       const result = await response.json();
-      sync(result.aggregate);
-      if (navigation?.cancelled && result.error === "interrupted") return;
+      if (operation?.cancelled) return;
+      receive(result.aggregate);
+      if (queued && !result.ok) return;
       if (!response.ok || !result.ok || !result.aggregate) {
         const recoverable = ["locate_failed", "interrupted", "open_failed", "conversation_gone"].includes(result.error);
         hooks.notice(errors[result.error] || "无法切换模式，请检查服务端版本后重试", !recoverable);
@@ -758,6 +967,11 @@
         if (command.action !== "launch" && result.aggregate.active === destination &&
             (command.action !== "open" || result.aggregate.active_conversation === command.id)) {
           hooks.acknowledge?.(destination, result.read_through);
+          if (openingId && !queued && state.active_conversation === openingId && state.active === destination &&
+              !state.native && !document.hidden && visible && !dragging && !needPictures && gesture === interaction) {
+            record("open", requested);
+            hooks.focusInput?.();
+          }
           if (switching && sweepOnArrival && !queued &&
               state.active_conversation === command.id) sweepChat(destination);
         }
@@ -774,12 +988,17 @@
         hooks.notice("已请求刷新会话");
       }
     } catch (error) {
+      if (operation?.cancelled) return;
       cancelNavigation();
-      if (locating && error?.name === "TimeoutError") hooks.notice(errors.locate_failed);
+      if (locating && (timeout.aborted || error?.name === "TimeoutError")) hooks.notice(errors.locate_failed);
       else hooks.notice("暂时无法确认窗口状态，请检查连接后重试", true);
     } finally {
+      if (operation?.controller) timeout.removeEventListener("abort", expire);
+      clearTimeout(operation?.preempt);
       if (pending) delete pending.node.dataset.opening;
-      if (locating) {
+      const current = rows.get(openingId);
+      if (current && current !== pending) delete current.node.dataset.opening;
+      if (locating && pending) {
         window.clearTimeout(navigation.timer);
         pending.node.removeAttribute("aria-busy");
         delete pending.node.dataset.locating;
@@ -790,7 +1009,7 @@
       busy = false;
       const followup = queued;
       queued = null;
-      if (followup && (state.enabled || followup.action === "enter")) send(followup);
+      if (followup && (state.enabled || followup.action === "enter")) send(followup, queuedAt);
       else {
         finishSweep();
         if (command.action === "open" && rail.dataset.overlay === "0") rail.setAttribute("aria-busy", "false");
@@ -986,7 +1205,7 @@
       if (row) {
         search.value = "";
         filterRows();
-        rows.get(row.id)?.node.scrollIntoView({ block: "nearest" });
+        revealRow(filtered.indexOf(row));
         send({ action: "open", id: row.id });
       } else {
         const pending = Object.keys(apps).filter(app => unread[app]);
@@ -1001,7 +1220,7 @@
   function handleKeys(event) {
     event.stopPropagation();
     if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey ||
-        event.metaKey || event.shiftKey) return;
+        event.metaKey || event.shiftKey && event.key !== "Tab") return;
     if (state.native) {
       if (event.key === "Escape" && !busy) send({ action: "resume" });
       return;
@@ -1016,22 +1235,27 @@
       else event.target.blur();
       return;
     }
-    if (!searching && !list.contains(event.target)) return;
-    const entries = Array.from(list.querySelectorAll("button:not([hidden])"));
+    if (!searching && event.target !== scroll && !list.contains(event.target)) return;
+    const entries = filtered;
     if (!entries.length) return;
     if (searching && event.key === "Enter") {
       event.preventDefault();
-      entries[0].click();
+      revealRow(0)?.click();
       return;
     }
-    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    if (!["ArrowUp", "ArrowDown", "Home", "End", "Tab"].includes(event.key)) return;
+    if (event.key === "Tab") {
+      const edge = event.shiftKey ? list.firstElementChild : list.lastElementChild;
+      if (event.target !== edge || (event.shiftKey ? !firstMounted : mountedEnd === entries.length)) return;
+    }
     if (searching && (event.key === "Home" || event.key === "End")) return;
     event.preventDefault();
-    const index = entries.indexOf(event.target);
+    const index = entries.findIndex(item => item.id === event.target.dataset.conversation);
     const next = event.key === "Home" || (searching && event.key === "ArrowDown") ? 0 :
       event.key === "End" || searching ? entries.length - 1 :
-      (index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length;
-    entries[next].focus();
+      event.target === scroll ? Math.min(entries.length - 1, Math.ceil(scroll.scrollTop / pitch)) :
+      (index + (event.key === "ArrowUp" || event.shiftKey ? -1 : 1) + entries.length) % entries.length;
+    revealRow(next)?.focus({ preventScroll: true });
   }
 
   function init(dock, callbacks) {
@@ -1103,13 +1327,23 @@
     resume = rail.querySelector('[data-aggregate-action="resume"]');
     search = rail.querySelector(".aggregate-search");
     scroll = rail.querySelector(".aggregate-list");
+    scroll.tabIndex = -1;
     list = rail.querySelector(".aggregate-chats");
     empty = rail.querySelector(".aggregate-help");
     mountMenu();
-    search.addEventListener("input", () => {
-      filterRows();
-      scroll.scrollTop = 0;
-    });
+    search.addEventListener("input", () => renderChats("search"));
+    scroll.addEventListener("scroll", () => {
+      if (!rail.hidden && !state.native) renderWindow(scroll.scrollTop);
+    }, { passive: true });
+    if (window.ResizeObserver) {
+      new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        if (!width || !height || width === visibleWidth && height === visibleHeight) return;
+        visibleWidth = width;
+        visibleHeight = height;
+        if (state.enabled && !state.native) renderChats("resize");
+      }).observe(scroll);
+    }
     rail.addEventListener("click", handleClick);
     rail.addEventListener("error", retryPlatformIcon, true);
     rail.addEventListener("load", event => {
@@ -1126,7 +1360,12 @@
     }, true);
     for (const type of ["pointerdown", "keydown", "compositionstart", "wheel"]) {
       window.addEventListener(type, event => {
-        if ((!rail.contains(event.target) || event.key === "Escape") && (navigation || queued)) {
+        // A keystroke on the row while it is still opening must not leave
+        // focus stuck there. Never forward it to the previously active chat.
+        if (type === "keydown" && openingId && event.target?.dataset?.conversation === openingId &&
+            (event.key?.length === 1 || event.isComposing)) return;
+        interaction++;
+        if ((!rail.contains(event.target) || event.key === "Escape" || event.target === search) && (navigation || queued)) {
           if (queued?.action === "open") queued = null;
           cancelNavigation();
         }
@@ -1137,6 +1376,8 @@
       if (document.hidden) {
         closeMenu();
         endMotion();
+        interaction++;
+        if (queued?.action === "open") queued = null;
         cancelNavigation();
       } else {
         restorePlatformIcons();
@@ -1154,7 +1395,9 @@
   }
 
   window.selkiesAggregate = {
-    init, sync, toggle, setMode, select,
+    init, sync, receiver, toggle, setMode, select, metrics,
+    get protocol() { return state.protocol; },
+    serverMetrics(value) { if (value) samples.server = value; },
     get ready() { return !!hooks && state.revision >= 0; },
     get enabled() { return state.enabled; },
     get busy() { return busy; },
@@ -1178,9 +1421,9 @@
           if (list?.contains(node)) motion.cancel();
         }
       } else if (deferredSnapshot) {
-        const next = deferredSnapshot;
+        const { next, base, tokens } = deferredSnapshot;
         deferredSnapshot = null;
-        sync(next);
+        sync(next, base, tokens);
       }
     },
     isMutedEvent(event) {

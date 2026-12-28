@@ -1,6 +1,7 @@
 """Short-lived native chat index. Never use notification arrival or titles as IDs."""
 
 from collections import Counter
+from heapq import merge
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -43,12 +44,16 @@ class Source:
     last_fill: str = ""
     interrupted_at: float = 0
     receipts: dict = field(default_factory=dict)
+    version: int = 0
 
     def acknowledge(self, item):
         # Activation was verified against the live client. Keep the native
         # value for paging, sorting and detecting a new arrival in this minute.
         if item["unread"]:
-            self.receipts[item["id"]] = signature(item), item["unread"]
+            receipt = signature(item), item["unread"]
+            if self.receipts.get(item["id"]) != receipt:
+                self.receipts[item["id"]] = receipt
+                self.version += 1
 
     def display_entries(self):
         if not self.receipts:
@@ -103,6 +108,7 @@ class Source:
         if not visible or len(catalog) <= len(visible) or not self._matches(catalog, visible):
             return False
         self.catalog = catalog
+        self.version += 1
         self.catalog_positions = positions
         self.expires = time.monotonic() + 180
         return True
@@ -248,6 +254,7 @@ class Source:
             self.interrupted_at = self.interrupted_at or now
             if now - self.interrupted_at < 1.6:
                 return
+        previous = self.rows, self.changed, self.catalog, len(self.catalog)
         self.interrupted_at = 0
         if self.page.get("handle") != scanned.get("handle"):
             self.receipts.clear()
@@ -330,7 +337,7 @@ class Source:
             for key in order:
                 item = parsed.get(key) if key in visited else self.rows.get(key)
                 if item:
-                    merged[key] = item
+                    merged[key] = item if key in parsed else item.copy()
                     if key not in parsed:
                         activity[item["id"]] = self.changed.get(item["id"], 0)
                         ordinals[key] = self.ordinals.get(key, (None, None))
@@ -354,6 +361,13 @@ class Source:
         self.status = "partial" if self.coverage["kind"] == "partial" else status
         self._reconcile_catalog(selected)
         self.selected = selected[0] if len(selected) == 1 else ""
+        old_rows, old_changes, old_catalog, old_count = previous
+        if (old_catalog is not self.catalog or old_count != len(self.catalog)
+                or self.rows != old_rows or self.changed != old_changes
+                or tuple(self.rows) != tuple(old_rows)):
+            self.version += 1
+        elif not self.catalog:
+            self.rows = old_rows
 
     def _retain_qq_portraits(self, parsed, ordinals):
         # QQ often updates a preview behind WeChat, where an uncomposited
@@ -382,6 +396,9 @@ class ChatIndex:
 
     def __init__(self):
         self.sources = {}
+        self._stamp = ()
+        self._entries = []
+        self._keys = {}
 
     def reconcile(self, snapshot):
         current = {}
@@ -396,12 +413,40 @@ class ChatIndex:
     def width(self, app):
         return self.sources[app].width if app in self.sources else 0
 
-    def view(self, active):
+    def _ordered(self):
+        # A focus, coverage or layout change can reuse the immutable list.
+        # Preserve native enumeration as a stable final tie-breaker. Moving
+        # an item must not change pagination fingerprints or native order.
+        stamp = tuple((app, source.identity, source.version, id(source), len(source.rows),
+                       len(source.catalog)) for app, source in self.sources.items())
+        if stamp == self._stamp:
+            return self._entries
         entries = [item for source in self.sources.values() for item in source.display_entries()]
-        # Sort only the published view. Native order and paging fingerprints
-        # must remain untouched when a client pins or unpins a conversation.
-        entries.sort(key=lambda item: (not item.get("pinned"), -item["updated_at"],
-                                       -self.sources[item["app"]].changed.get(item["id"], 0)))
+        keys = {item["id"]: (not item.get("pinned"), -item["updated_at"],
+                             -self.sources[item["app"]].changed.get(item["id"], 0), i)
+                for i, item in enumerate(entries)}
+        # Merge changed sort keys into the existing order. On a large
+        # reorder Timsort is faster than maintaining individual insertions.
+        def key(item):
+            return keys[item["id"]]
+        if len(entries) >= 96 and self._entries:
+            changed = [item for item in entries if self._keys.get(item["id"]) != key(item)]
+            if len(changed) <= len(entries) // 8:
+                stable = (entries[key(old)[-1]] for old in self._entries
+                          if old["id"] in keys and self._keys[old["id"]] == key(old))
+                entries = (list(merge(stable, sorted(changed, key=key), key=key))
+                           if changed else list(stable))
+            else:
+                entries.sort(key=key)
+        else:
+            entries.sort(key=key)
+        self._stamp, self._keys = stamp, keys
+        if entries != self._entries:
+            self._entries = entries
+        return self._entries
+
+    def view(self, active):
+        entries = self._ordered()
         selected = self.sources[active].selected if active in self.sources else ""
         return {
             "conversations": entries, "active_conversation": selected,

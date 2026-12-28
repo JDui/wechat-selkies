@@ -38,6 +38,7 @@ class XTestInjectionTests(unittest.IsolatedAsyncioTestCase):
         spawn = AsyncMock(return_value=process)
         events = []
         namespace = {
+            "INPUT_INJECTION_EXECUTOR": None,
             "X11_LIBS_AVAILABLE": True,
             "xtest": SimpleNamespace(fake_input=lambda _, kind, code: events.append((kind, code))),
             "X": SimpleNamespace(KeyPress=KEY_PRESS, KeyRelease=KEY_RELEASE),
@@ -51,6 +52,7 @@ class XTestInjectionTests(unittest.IsolatedAsyncioTestCase):
         exec(compile(module, str(SOURCE), "exec"), namespace)
         instance = namespace["Injected"]()
         instance.is_wayland = False
+        instance.rust_xtest_keyboard = None
         instance.xdisplay = display
         instance.active_shortcut_modifiers = set()
         instance.SHORTCUT_MODIFIER_XKEY_NAMES = {"Control_L", "Shift_L", "Alt_L", "Super_L"}

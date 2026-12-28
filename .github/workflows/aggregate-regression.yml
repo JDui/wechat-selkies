@@ -1,0 +1,84 @@
+name: Aggregate integration checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [AXiVer]
+    paths:
+      - ".github/workflows/aggregate-regression.yml"
+      - "root/scripts/aggregate_*.py"
+      - "root/scripts/notification_bridge.py"
+      - "root/usr/share/selkies/selkies-dashboard/src/selkies-aggregate.*"
+      - "root/usr/share/selkies/selkies-dashboard/src/selkies-runtime-overrides.js"
+      - "tests/test_aggregate_*.py"
+      - "tests/aggregate_browser_*.js"
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test selection, focus, scrolling, drag targets and animations
+        run: |
+          npm install --prefix "$RUNNER_TEMP/aggregate" --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          export NODE_PATH="$RUNNER_TEMP/aggregate/node_modules"
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          node tests/aggregate_browser_probe.js
+          AGGREGATE_BENCHMARK=1 node tests/aggregate_browser_probe.js
+
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare a runner-local test overlay on the verified 3.0.1 runtime
+        run: |
+          docker build -t "aggregate-check:$GITHUB_SHA" -f - . <<'EOF'
+          FROM ghcr.io/jdui/wechat-selkies@sha256:a3b67afdedf3adba7c2d7b4734e7d03efdba04737d3675c71d4d4c855b0d1d01
+          RUN apt-get -qq update -o Acquire::Retries=3 && \
+              DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
+                thunar gir1.2-gtk-3.0 xterm xfonts-base >/dev/null
+          COPY root/scripts/aggregate_*.py root/scripts/notification_bridge.py /scripts/
+          COPY root/usr/share/selkies/selkies-dashboard/ /usr/share/selkies/selkies-dashboard/
+          EOF
+          echo "SELKIES_TEST_IMAGE=aggregate-check:$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: Verify native focus, idle wake and aggregate state
+        run: |
+          docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace \
+            --entrypoint /bin/bash "$SELKIES_TEST_IMAGE" -ec '
+              export PYTHONDONTWRITEBYTECODE=1 DISPLAY=:96 AXI_IDLE_NATIVE=1
+              Xvfb "$DISPLAY" -screen 0 1280x800x24 -ac -nolisten tcp &
+              sleep 1
+              /lsiopy/bin/python3 -m unittest discover -s tests -p test_idle_resources.py -v
+              /lsiopy/bin/python3 -m unittest discover -s tests -p "test_aggregate_*.py" -v
+            '
+      - name: Test file drop, copy negotiation and cancellation
+        if: always() && env.SELKIES_TEST_IMAGE != ''
+        run: |
+          docker run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace \
+            -e PYTHONDONTWRITEBYTECODE=1 -e AXI_NATIVE_XDND_TEST=1 -e AXI_PRODUCTION_XDND=1 \
+            --entrypoint /bin/bash "$SELKIES_TEST_IMAGE" -ec '
+              export HOME=/tmp/qa-home XDG_RUNTIME_DIR=/tmp/qa-runtime
+              mkdir -m 700 -p "$HOME" "$XDG_RUNTIME_DIR"
+              /lsiopy/bin/python3 -m unittest discover -s tests -p test_xdnd_download_probe.py -v
+            '
+      - name: Test first-character input and held keys on Xvfb
+        if: always() && env.SELKIES_TEST_IMAGE != ''
+        run: python -m unittest discover -s tests -p test_ime_first_character.py -v
+      - name: Test XTest typing and frame acknowledgements
+        if: always() && env.SELKIES_TEST_IMAGE != ''
+        run: python -m unittest discover -s tests -p test_xtest_container_probe.py -v

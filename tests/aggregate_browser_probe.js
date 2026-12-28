@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
-const root = path.join(__dirname, "../root/usr/share/selkies/selkies-dashboard/src");
+const root = process.env.AGGREGATE_SOURCE_DIR || path.join(__dirname, "../root/usr/share/selkies/selkies-dashboard/src");
 const bundle = fs.readFileSync(path.join(root, "../assets/index-CzFxBFXa.js"), "utf8");
 const endInput = bundle.indexOf("class Ay{", bundle.indexOf("class iu{"));
 assert(endInput > 0, "shipped input class not found");
@@ -19,7 +19,7 @@ const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 box-sizing:border-box}#overlayInput{opacity:0}</style>
 <script src="selkies-aggregate.js"></script><script src="selkies-canvas-rendering.js"></script>
 <script src="selkies-runtime-overrides.js"></script><script src="selkies-dock-download.js"></script>
-</head><body><canvas id="videoCanvas" width="1280" height="720"></canvas><textarea id="overlayInput"></textarea><input id="keyboard-input-assist" hidden></body></html>`;
+</head><body><canvas id="videoCanvas" width="1280" height="720"></canvas><textarea id="overlayInput"></textarea><input type="text" id="keyboard-input-assist" aria-hidden="true" style="position:absolute; left:-9999px; width:1px; height:1px; opacity:0"></body></html>`;
 
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
@@ -75,7 +75,7 @@ async function run() {
         }
         if (cmd.action === "open") {
           if (lag) await new Promise(resolve => setTimeout(resolve, lag));
-          const item = rows.find(row => row.id === cmd.id);
+          const item = state.conversations.find(row => row.id === cmd.id);
           item.unread = 0;
           state.active = item.app;
           state.active_conversation = item.id;
@@ -112,6 +112,14 @@ async function run() {
               {x: 0, y: name === "forward" ? 100 : 633, width: 300, height: name === "forward" ? 122 : 87} });
         }
       }
+    }
+    const probe = require("./aggregate_browser_performance");
+    const context = { page, sync, state, chat, commands, setLag(value) { lag = value; },
+      setFailure(value) { rejectOpen = value; } };
+    if (process.env.AGGREGATE_BENCHMARK === "1") {
+      await probe.benchmark(context);
+      assert.deepEqual(errors, []);
+      return;
     }
     const visible = selector => page.locator(selector).isVisible();
     const markers = await page.locator(".aggregate-preview strong").allTextContents();
@@ -369,6 +377,7 @@ async function run() {
     await screenshot("drawer");
     await page.keyboard.press("Escape");
     assert(!await visible(chat(1)));
+    await probe.exercise(context);
     assert.deepEqual(errors, []);
     console.log("Aggregate browser probe passed", browser.version(), { initial, narrow });
   } finally {

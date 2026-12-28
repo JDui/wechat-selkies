@@ -542,6 +542,7 @@ def enqueue_notification_event(app, title, body, source, extra=None):
     if extra:
         payload.update(extra)
     QUEUE.push(payload)
+    AGGREGATE.notify()
 
     raw_payload = {
         "ts": now,
@@ -1134,17 +1135,21 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                 since_id = 0
             if since_id < 0:
                 since_id = 0
+            known = (query.get("aggregate_revision") or [""])[0]
+            delta = self.headers.get("X-Selkies-Delta") == "2"
+            if delta and query.get("wait") == ["1"]:
+                AGGREGATE.wait_for_change(known, lambda: QUEUE.latest_id() != since_id)
             events, latest_id, reset_required = QUEUE.pull(since_id)
             aggregate = AGGREGATE.status(refresh=True, interacted_at=get_frontend_interaction_at(),
                                          covered=(query.get("aggregate_covered") or [""])[0])
             # A chat list can contain hundreds of entries. Return it once
             # per revision, including to newly connected viewers.
-            known = (query.get("aggregate_revision") or [""])[0]
             self._send_json(200, {
+                **({"metrics": AGGREGATE.metrics()} if delta else {}),
                 "ok": True, "events": events, "latest_id": latest_id,
                 "reset_required": reset_required,
                 "aggregate": None if known == str(aggregate["revision"]) else AGGREGATE.for_viewer(
-                    aggregate, self.headers.get("X-Selkies-Avatar-Revision")),
+                    aggregate, self.headers.get("X-Selkies-Avatar-Revision"), delta),
             })
             return
         if parsed.path == "/state":
@@ -1200,11 +1205,19 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             # already queued before it began, including those in a late pull.
             through = QUEUE.latest_id()
             result = AGGREGATE.command(payload)
+            if result["ok"] and payload.get("action") == "cancel_open" and payload.get("viewer"):
+                self._send_json(200, {"ok": True})
+                return
             if result["ok"] and payload.get("action") in ("open", "native", "focus"):
                 result["read_through"] = through
             result["aggregate"] = AGGREGATE.for_viewer(
-                result["aggregate"], self.headers.get("X-Selkies-Avatar-Revision"))
-            self._send_json(400 if result["error"] == "invalid_request" else 200, result)
+                result["aggregate"], self.headers.get("X-Selkies-Avatar-Revision"),
+                self.headers.get("X-Selkies-Delta") == "2")
+            try:
+                self._send_json(400 if result["error"] == "invalid_request" else 200, result)
+            except (BrokenPipeError, ConnectionResetError):
+                # A superseded fetch can close before confirmation completes.
+                pass
             return
 
         if parsed.path == "/focus":

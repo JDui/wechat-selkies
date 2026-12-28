@@ -171,6 +171,7 @@ def build_handler(source_path: Path, spawn_records: list, log_records: list):
 
     logger.addHandler(Collector())
     namespace = {
+        "INPUT_INJECTION_EXECUTOR": None,
         "__package__": "selkies", "__name__": "selkies.input_handler",
         "X11_LIBS_AVAILABLE": True, "xtest": Xlib.ext.xtest, "X": Xlib.X,
         "logger_webrtc_input": logger, "asyncio": asyncio,
@@ -189,6 +190,7 @@ def build_handler(source_path: Path, spawn_records: list, log_records: list):
     client = namespace["XTestProbeClient"]()
     client.send_clipboard_status = lambda message: logger.warning(message)
     client.is_wayland = False
+    client.rust_xtest_keyboard = None
     client.active_shortcut_modifiers = set()
     client.active_modifiers = set()
     client.MODIFIER_KEYSYMS = {0xFFE3, 0xFFE1, 0xFFE9, 0xFFE2, 0xFFE4, 0xFFEA}

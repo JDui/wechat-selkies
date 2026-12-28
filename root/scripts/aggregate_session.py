@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 
+from aggregate_delta import RevisionLog
 from aggregate_index import ChatIndex, identity, signature
 from aggregate_paging import collect, fingerprint, locate
 from aggregate_labels import parse_row
@@ -54,6 +55,17 @@ class AggregateSession:
         enabled = self._load_mode()
         self._mark_active(enabled)
         self._lock = threading.Lock()
+        self._delivery = threading.Lock()
+        self._log = RevisionLog()
+        self._signal = threading.Condition()
+        self._intent_lock = threading.Lock()
+        self._interactive = threading.Lock()
+        self._intents = {}
+        self._idle_scans = 0
+        self._last_scan_ms = 0
+        self._scans = 0
+        self._notice = self._consumed = 0
+        self._article = False
         self._last_layout_key = None
         self._selected = "wechat"
         self._expanded = True
@@ -84,7 +96,7 @@ class AggregateSession:
         self._launching = {}
         self._launch_focus = None
         self._state = {
-            "enabled": enabled, "active": "other", "available": [], "launching": [],
+            "protocol": 2, "enabled": enabled, "active": "other", "available": [], "launching": [],
             "persistence_error": False,
             "conversations": [], "active_conversation": "", "sources": {}, "expanded": True, "inset": 0,
             "native": "", "coverage": {}, "revision": time.time_ns() // 1_000_000,
@@ -148,7 +160,8 @@ class AggregateSession:
         # a slow focus operation, and must not block or see half a transition.
         if any(self._state.get(key) != value for key, value in values.items()):
             revision = self._state["revision"] + 1
-            if "conversations" in values:
+            rows_changed = "conversations" in values and values["conversations"] is not self._state["conversations"]
+            if rows_changed:
                 # Keep just the current pictures by reference. Track when
                 # each became continuously available; no per-viewer history.
                 versions = {}
@@ -158,14 +171,43 @@ class AggregateSession:
                         key = item["app"], item["id"]
                         prior = self._portrait_versions.get(key)
                         versions[key] = prior if prior and prior[0] == picture else (picture, revision)
-                self._portrait_versions = versions
-            self._state = {**self._state, **values, "revision": revision}
+            with self._delivery:
+                if rows_changed:
+                    self._portrait_versions = versions
+                self._state = {**self._state, **values, "revision": revision}
+                self._log.record(self._state)
+            with self._signal:
+                self._signal.notify_all()
 
-    def for_viewer(self, snapshot, known):
-        """Omit only pictures this viewer already has, with a full fallback."""
+    def notify(self):
+        # Called by the notification producer. Never take the session lock
+        # here. Wake waiting clients and schedule one shared native scan.
+        with self._signal:
+            self._notice += 1
+            self._signal.notify_all()
+
+    def wait_for_change(self, revision, has_events):
+        if not self._state["enabled"] or revision != str(self._state["revision"]):
+            return
+        with self._signal:
+            initial = self._notice
+            self._signal.wait_for(
+                lambda: revision != str(self._state["revision"]) or has_events() or self._notice != initial,
+                timeout=1.4 if self._idle_scans >= 5 else .55)
+
+    def metrics(self):
+        return {"scans": self._scans, "lastScanMs": self._last_scan_ms, "idle": self._idle_scans >= 5}
+
+    def for_viewer(self, snapshot, known, delta=False):
+        """Negotiate a row delta or the original avatar-aware snapshot."""
         if not known or len(known) > 16 or not known.isascii() or not known.isdecimal():
             return snapshot
         base = int(known)
+        if delta:
+            with self._delivery:
+                patch = self._log.patch(snapshot, base, self._portrait_versions)
+            if patch is not None:
+                return patch
         versions = self._portrait_versions
         if not versions or snapshot is not self._state or not 0 < base < snapshot["revision"]:
             return snapshot
@@ -368,10 +410,12 @@ class AggregateSession:
     def _request_scan(self, snapshot, force=False):
         # Driven by existing notification pulls. No clients or no aggregate
         # session means no continued collection in the background.
-        if force:
+        if force or self._notice != self._consumed:
+            self._idle_scans = 0
             self._next_scan = 0
         if self._scanning or time.monotonic() < self._next_scan:
             return
+        self._consumed = self._notice
         jobs = []
         for app, source in self._chats.sources.items():
             if (self._page_job and app == self._page_job[0]) or self._locating == app:
@@ -400,6 +444,7 @@ class AggregateSession:
         # Do not hold the window/session lock during IPC. Leaving the mode
         # immediately invalidates every outstanding read, including avatar data.
         started = time.monotonic()
+        baseline = self._state["revision"]
         try:
             for app, source in jobs:
                 with self._lock:
@@ -431,7 +476,7 @@ class AggregateSession:
                             return verifier(app, pid, rows)
                         pictures = avatars.augment(
                             app, pid, xid, read["rows"], read.get("avatar_viewport") or read["list_rect"],
-                            verify=verify if callable(verifier) else None)
+                            verify=verify if callable(verifier) else None, foreground=app == self._state["active"])
                     except Exception:
                         pass  # A missing thumbnail must not block navigation.
                 with self._lock:
@@ -458,7 +503,15 @@ class AggregateSession:
                     # Slow providers should spend more time idle than busy.
                     # One scan is shared across browser tabs.
                     elapsed = time.monotonic() - started
-                    self._next_scan = max(self._next_scan, time.monotonic() + min(1.8, elapsed * 1.5))
+                    self._last_scan_ms = round(elapsed * 1000, 1)
+                    self._scans += 1
+                    self._idle_scans = (min(12, self._idle_scans + 1)
+                                        if baseline == self._state["revision"] else 0)
+                    # Unnotified/muted messages still get a bounded safety
+                    # scan. Notification and explicit open bypass this delay.
+                    idle = 1.15 if self._idle_scans >= 5 else 0
+                    self._next_scan = max(self._next_scan, started + idle,
+                                          time.monotonic() + min(1.8, elapsed * 1.5))
             complete.set()
 
     def _launch_target(self, snapshot, interacted_at):
@@ -490,6 +543,10 @@ class AggregateSession:
                 if self._state["enabled"]:
                     self._init_windows()
                     snapshot = self._windows.inspect()
+                    article = bool(snapshot.get("article"))
+                    if self._article != article:
+                        self._next_scan = self._idle_scans = 0
+                        self._article = article
                     target = self._launch_target(snapshot, interacted_at)
                     self._arrange(snapshot, target, passive=target is None)
                     self._schedule_pages(snapshot)
@@ -527,6 +584,7 @@ class AggregateSession:
 
     def _leave(self):
         self._destination = None
+        self._idle_scans = 0
         self._open_epoch += 1
         self._covered_by_rail = ""
         self._last_poll = 0
@@ -560,7 +618,7 @@ class AggregateSession:
                 and app not in live.get("hidden", ()) and app not in live.get("fixed", ())
                 and not live.get("blocking") and not live.get("overlay"))
 
-    def _locate(self, snapshot, token, app, source, item):
+    def _locate(self, snapshot, token, app, source, item, intent):
         # Explicit navigation. Never pass a historical slot to activate().
         if self._locating:
             return "interrupted"
@@ -585,14 +643,19 @@ class AggregateSession:
         self._locating_id = token
 
         def current():
-            return (self._open_epoch == epoch and self._chats is index and not self._native
+            return (not intent.is_set() and self._open_epoch == epoch and self._chats is index and not self._native
                     and index.sources.get(app) is source and self._state["enabled"])
 
         def allowed():
             return current() and self._navigation_valid(app, source, snapshot) and current()
 
         def read():
-            if (prior and not prior[1].wait(1.6)) or not allowed():
+            if prior:
+                until = time.monotonic() + 1.6
+                while not prior[1].wait(.04):
+                    if not current() or time.monotonic() >= until:
+                        return None
+            if not allowed():
                 return None
             # _seek reads a fresh page and compares it against this snapshot
             # before dispatch. Don't read the entire origin twice.
@@ -637,9 +700,9 @@ class AggregateSession:
         if not live or signature(live) != target or (order and live["id"] != token):
             return "locate_failed"
         self._observe(fresh)
-        return self._open(fresh, live["id"], self._pager)
+        return self._open(fresh, live["id"], self._pager, intent=intent)
 
-    def _open(self, snapshot, token, provider=None):
+    def _open(self, snapshot, token, provider=None, *, intent):
         found = self._chats.lookup(token)
         if not found:
             return "conversation_gone"
@@ -659,7 +722,7 @@ class AggregateSession:
         if self._locating == app:
             return "interrupted"
         if not provider and (item.get("supplemental") or self._page_job and self._page_job[0] == app):
-            return self._locate(snapshot, token, app, source, item)
+            return self._locate(snapshot, token, app, source, item, intent)
         # Same-app homonyms cannot be disambiguated by text alone when
         # accessibility nodes are recycled by a virtualized list.
         duplicate = sum(c["title"] == item["title"] for c in source.rows.values()) > 1
@@ -673,7 +736,7 @@ class AggregateSession:
             return "ambiguous"
         self._open_epoch += 1
         epoch = self._open_epoch
-        self._next_scan = 0
+        self._next_scan = self._idle_scans = 0
         previous = snapshot["active"]
         # In avatar-only mode the centre of a native chat row may be outside
         # the desktop. Temporarily put that pane on-screen for hit testing.
@@ -706,10 +769,12 @@ class AggregateSession:
             if ((duplicate or (uncertain and not confirmed))
                     and (item["preview"], item["time"]) != (data["preview"][:320], data["time"])):
                 return False
-            return (epoch == self._open_epoch and self._chats.sources.get(app) is source
+            return (not intent.is_set() and epoch == self._open_epoch and self._chats.sources.get(app) is source
                     and (matches(self._windows.inspect()) if fixed else self._navigation_valid(app, source, live))
-                    and epoch == self._open_epoch)
+                    and epoch == self._open_epoch and not intent.is_set())
 
+        guard.cancelled = intent.is_set
+        guard.focus_input = getattr(intent, "focus_input", False)
         if app == "wechat" and not fixed and not provider and not duplicate:
             # A successful selection can clear mentions or change the snippet.
             # Relax only *after* native selection of the verified same row.
@@ -739,11 +804,11 @@ class AggregateSession:
 
         ok = False
         try:
-            if matches(live):
+            if matches(live) and not intent.is_set():
                 ok = (provider or self._provider).activate(app, pid, key, guard)
         finally:
             live = self._windows.inspect()
-            ok = bool(ok and matches(live))
+            ok = bool(ok and matches(live) and not intent.is_set())
             self._last_layout_key = None
             if ok:
                 source.selected = token
@@ -757,10 +822,12 @@ class AggregateSession:
                     self._observe(live)
                 else:
                     self._arrange(live, passive=True)
-            elif matches(live) and previous in live["available"] and previous != app:
+            elif not intent.is_set() and matches(live) and previous in live["available"] and previous != app:
                 self._arrange(live, previous)
             else:
                 self._arrange(live, passive=True)
+        if intent.is_set():
+            return "interrupted"
         if not ok:
             self._request_scan(live, force=True)
         return "" if ok else "open_failed"
@@ -792,7 +859,7 @@ class AggregateSession:
             # Stay inside the right-hand composer, clear of title and send buttons.
             return dict(pid=pid, xid=xid, epoch=epoch, point=[x + (w + source.width) // 2, y + h - 86])
 
-    def _conversation(self, payload):
+    def _conversation(self, payload, intent):
         if not self._state["enabled"]:
             return "not_enabled"
         self._init_windows()
@@ -804,7 +871,7 @@ class AggregateSession:
             return "not_ready"
         self._observe(snapshot)
         if payload["action"] == "open":
-            return self._open(snapshot, payload["id"])
+            return self._open(snapshot, payload["id"], intent=intent)
         if payload["action"] == "refresh":
             if self._avatars is not None:
                 self._avatars.invalidate()
@@ -892,7 +959,39 @@ class AggregateSession:
             return "layout_failed"
 
     def command(self, payload):
+        action = payload.get("action")
+        viewer, seq = payload.get("viewer"), payload.get("seq")
+        if action not in ("open", "cancel_open") or viewer is None:
+            return self._command(payload, threading.Event())
+        if (not isinstance(viewer, str) or not 16 <= len(viewer) <= 64 or not viewer.isascii()
+                or not viewer.isalnum() or type(seq) is not int or not 0 < seq < 2**53
+                or not isinstance(payload.get("id"), str)):
+            return {"ok": False, "aggregate": self._state, "error": "invalid_request"}
+        # Register before acquiring the native lock. A newer request can
+        # interrupt validation, paging and confirmation but not run a second
+        # physical action in parallel. Older packets may arrive out of order.
+        with self._intent_lock:
+            old = self._intents.get(viewer)
+            if old and (seq < old[0] or (seq == old[0] and action == "open")):
+                return {"ok": False, "aggregate": self._state, "error": "interrupted"}
+            if old:
+                old[1].set()
+            intent = threading.Event()
+            self._intents.pop(viewer, None)
+            self._intents[viewer] = (seq, intent)
+            if len(self._intents) > 64:
+                self._intents.pop(next(iter(self._intents)))[1].set()
+            if action == "cancel_open":
+                intent.set()
+                return {"ok": True, "aggregate": self._state, "error": ""}
+        intent.focus_input = payload.get("focus_input") is True
+        with self._interactive:
+            return self._command(payload, intent)
+
+    def _command(self, payload, intent):
         with self._lock:
+            if intent.is_set():
+                return {"ok": False, "aggregate": self._state, "error": "interrupted"}
             action = payload.get("action")
             app = payload.get("app")
             if ("layout" in payload or (app is not None and app not in APPS)
@@ -908,7 +1007,7 @@ class AggregateSession:
                 if action in ("open", "sidebar"):
                     self._open_epoch += 1
                 try:
-                    error = self._conversation(payload)
+                    error = self._conversation(payload, intent)
                 except Exception:
                     self._last_layout_key = None
                     error = "layout_failed"

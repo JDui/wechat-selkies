@@ -1,7 +1,7 @@
 """Read the native conversation *navigation* lists over the desktop's AT-SPI bus.
 
 The caller supplies a PID from a verified X11 main window, never a window title
-or a D-Bus name from the browser. No message history, input fields, screenshots
+or a D-Bus name from the browser. No message history, input text, screenshots
 or on-disk cache are involved. Only activate() can send input. A guarded turn()
 can request a scroll within a verified conversation list, without activating it.
 """
@@ -126,13 +126,13 @@ class _Tree:
             # Missing interfaces and objects disappearing mid-scan are normal.
             return None
 
-    def prefetch_rows(self, items):
-        """Pipeline read-only queries within one small, flat Electron page.
+    def prefetch_rows(self, items, *, labels_only=False):
+        """Pipeline read-only queries within one flat page or a Qt remount.
 
         No main-loop or thread pool is shared with the desktop. Each reply
         is consumed at most once. Stability checks always bypass this batch.
         """
-        if not self.bus or not 2 <= len(items) <= 24 or not all(items) or len(set(items)) != len(items):
+        if not self.bus or not 2 <= len(items) <= (96 if labels_only else 24) or not all(items) or len(set(items)) != len(items):
             return
         context = self.glib.MainContext.new()
         replies = {}
@@ -166,6 +166,10 @@ class _Tree:
         label = (_PROPERTIES, "Get", "(ss)", (_ACCESSIBLE, "Name"))
         context.push_thread_default()
         try:
+            if labels_only:
+                batch(items, [role, label])
+                self._prefetched = replies
+                return
             batch(items, [role])
             if any(str(replies.get((p, _ACCESSIBLE, "GetRoleName", ()))).lower()
                    not in _ITEM_ROLES for p in items):
@@ -757,7 +761,7 @@ class _Tree:
             return True
         return self.selected_child(listing) == item
 
-    def wechat_pane(self, listing, frame):
+    def _wechat_frame(self, listing, frame):
         # Some Qt builds do not expose selected state but export the embedded
         # chat as a second AT-SPI frame. Only accept one that exactly occupies
         # the main window's right pane. An independent chat is not evidence.
@@ -786,8 +790,103 @@ class _Tree:
             # Qt can leave an inactive web frame mapped behind the conversation.
             matches = [p for p in matches if self.state(p) & ((1 << 1) | (1 << 12))]
         if len(matches) == 1 and not self.partial:
-            return self.label(matches[0]) or None
+            return matches[0]
         return None
+
+    def wechat_pane(self, listing, frame):
+        child = self._wechat_frame(listing, frame)
+        return (self.label(child) or None) if child else None
+
+    def focus_composer(self, app, listing, frame, verify):
+        # Read structure and geometry only. Never read editor contents, click
+        # guessed coordinates, traverse chat logs or change the user's draft.
+        outer, nav = self.rect(frame), self.rect(listing)
+        if not outer or not nav:
+            return
+        x, y, w, h = outer
+        edge = nav[0] + nav[2]
+        if not x + 40 <= edge <= x + w - 160:
+            return
+        pane = self._wechat_frame(listing, frame) if app == "wechat" else None
+        pending = deque([(pane or frame, 0)])
+        seen, editors = set(), []
+        while pending and len(seen) < 96:
+            path, depth = pending.popleft()
+            if path in seen or path == listing:
+                continue
+            seen.add(path)
+            role = self.role(path)
+            if role in {"entry", "text", "paragraph", "editable text", "password text"}:
+                if role == "password text":
+                    continue
+                flags = self.state(path)
+                if not flags & (1 << 7) or not flags & _SHOWING or flags & _DEFUNCT:
+                    continue
+                bounds = self.rect(path)
+                if not bounds:
+                    continue
+                left, top, width, height = bounds
+                if (left >= edge - 8 and left + width <= x + w + 8
+                        and width >= (x + w - edge) * .35 and height >= 16
+                        and top >= y + h * .45 and y + h * .73 <= top + height <= y + h + 8):
+                    editors.append((path, bounds))
+            elif role in _BRANCHES and depth < 12:
+                if path != (pane or frame) and role in {"window", "frame", "dialog"}:
+                    continue
+                if depth and (box := self.rect(path)):
+                    if box[0] + box[2] <= edge or box[1] + box[3] < y + h * .45:
+                        continue
+                pending.extend((child, depth + 1) for child in self.children(path, 40))
+        if pending or self.partial or len(editors) != 1:
+            return
+        path, bounds = editors[0]
+        flags = self.state(path)
+        if (flags & (1 << 12) or flags & _DEFUNCT or not flags & _SHOWING or not flags & (1 << 7)
+                or self.rect(path) != bounds or not self.belongs(path, pane or frame, 14) or not verify()):
+            return
+        self.call(path, _COMPONENT, "GrabFocus")
+
+    def rebind(self, app, listing, guard):
+        # Qt often exports a complete label at the top level. Batch those
+        # names first and avoid fetching state/geometry/children for every
+        # unrelated row. Identity and both click guards still use live data.
+        roots = self.children(listing, _PAGE, check_count=True)
+        if self.partial or not roots:
+            return None
+        self.prefetch_rows(roots, labels_only=True)
+        paths = []
+        for path in self.items(app, listing, roots):
+            if len(paths) >= _PAGE or guard.cancelled():
+                return None
+            paths.append(path)
+        if self.partial or len(set(paths)) != len(paths):
+            return None
+        labels = [{"key": self.name + path, "label": self.label(path)} for path in paths]
+        self._prefetched.clear()
+        if all("\n" in row["label"] for row in labels):
+            chosen = guard.recover(labels)
+            if chosen:
+                pos = next(i for i, row in enumerate(labels) if row["key"] == chosen)
+                # A compact label may omit decorations or secondary text.
+                # Revalidate the complete target and its neighbours.
+                for i in range(max(0, pos - 1), min(len(paths), pos + 2)):
+                    labels[i] = self.row(app, paths[i])
+                    if not labels[i]:
+                        return None
+                if not self.partial and guard.recover(labels) == chosen:
+                    return paths[pos]
+        candidates = []
+        for path in paths:
+            if guard.cancelled():
+                return None
+            candidate = self.row(app, path)
+            if not candidate:
+                return None
+            candidates.append(candidate)
+        if self.partial:
+            return None
+        chosen = guard.recover(candidates)
+        return next((p for p, row in zip(paths, candidates) if row["key"] == chosen), None)
 
     @staticmethod
     def _pane_titles(title):
@@ -1406,6 +1505,9 @@ class AccessibleChats:
         # thumbnails and paging must not queue a visible click behind a scan.
         with self._activation_lock:
             try:
+                cancelled = getattr(guard, "cancelled", lambda: False)
+                if cancelled():
+                    return False
                 tree = self._tree(1.5)
                 cached = self._lists.get(app)
                 if not tree or not cached or tree.pid(cached[0]) != pid:
@@ -1415,7 +1517,7 @@ class AccessibleChats:
                 tree.read_decorations = False
 
                 def validated(confirm=False):
-                    if not item or not tree.belongs(item, listing):
+                    if cancelled() or not item or not tree.belongs(item, listing):
                         return None
                     role = tree.role(item)
                     cell = role == "table cell" and item in table_cells
@@ -1427,7 +1529,7 @@ class AccessibleChats:
                     return row if row and check(row) else None
 
                 row = validated() if item and tree.is_list(app, listing, tree.role(listing), frame) else None
-                if not row and not paged and app == "wechat" and hasattr(guard, "recover"):
+                if not row and not cancelled() and not paged and app == "wechat" and hasattr(guard, "recover"):
                     # A WeChat web page can replace the Qt list and its paths.
                     # Rebind once, on the same bus owner, before any input.
                     fresh = self._tree(.55)
@@ -1438,28 +1540,36 @@ class AccessibleChats:
                     listing, frame = fresh.locate(app)
                     if not listing or not frame or fresh.name != cached[0]:
                         return False
-                    candidates = {}
-                    for path in fresh.items(app, listing):
-                        if len(candidates) >= 48:
-                            return False
-                        candidate = fresh.row(app, path)
-                        if not candidate or candidate["key"] in candidates:
-                            return False
-                        candidates[candidate["key"]] = (path, candidate)
-                    if fresh.partial:
+                    item = fresh.rebind(app, listing, guard)
+                    if not item:
                         return False
-                    chosen = guard.recover([r for _, r in candidates.values()])
-                    if chosen not in candidates:
-                        return False
-                    tree, item, table_cells = fresh, candidates[chosen][0], set()
+                    tree, table_cells = fresh, set()
                     row = validated()
                 if not row:
                     return False
+                def confirmed():
+                    if getattr(guard, "focus_input", False) and not cancelled():
+                        # Focus is best effort. Its failure must never retry an
+                        # activation or cause a second click in another pane.
+                        tree.deadline = time.monotonic() + .085
+                        tree.call_limit_ms = 35
+
+                        def verify():
+                            selected = tree.selected(listing, item) or (
+                                app == "wechat" and tree.wechat_confirm(listing, frame, item))
+                            return selected and validated(confirm=True) and not cancelled()
+                        try:
+                            tree.focus_composer(app, listing, frame, verify)
+                        except Exception:
+                            pass
+                    return not cancelled()
+
                 # Some virtual Qt models retain selection on the same slot
                 # when its label changes. An explicit off-page navigation
                 # must actually activate the freshly validated destination.
                 if not paged and (row["selected"] or tree.selected_child(listing) == item):
-                    return True
+                    return confirmed()
+
                 def live_point(current):
                     if current.get("web") and not current.get("showing"):
                         return None
@@ -1498,14 +1608,14 @@ class AccessibleChats:
                 # must never result in a second click or action.
                 until = tree.deadline = time.monotonic() + .80
                 check_pane = time.monotonic() + .065 if app == "wechat" else until
-                while time.monotonic() < until:
+                while not cancelled() and time.monotonic() < until:
                     try:
                         if tree.selected(listing, item) and validated(confirm=True):
-                            return True
+                            return confirmed()
                         if app == "wechat" and time.monotonic() >= check_pane:
                             check_pane = time.monotonic() + .18
                             if tree.wechat_confirm(listing, frame, item) and validated(confirm=True):
-                                return True
+                                return confirmed()
                     except TimeoutError:
                         pass
                     time.sleep(0.025)

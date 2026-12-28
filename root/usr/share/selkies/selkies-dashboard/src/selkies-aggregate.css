@@ -975,3 +975,15 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
   #selkies-aggregate-rail #selkies-bottom-action-dock,
   body:has(#selkies-aggregate-rail:not([hidden])) .sidebar { transition: none; }
 }
+
+#selkies-debug-tools-section .selkies-aggregate-performance {
+  display: block;
+  margin: 0 4px 5px;
+  color: inherit;
+  opacity: .8;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+#selkies-debug-tools-section .selkies-aggregate-performance[hidden] { display: none; }
