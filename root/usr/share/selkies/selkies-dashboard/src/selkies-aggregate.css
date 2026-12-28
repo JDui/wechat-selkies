@@ -903,9 +903,19 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
 }
 #selkies-aggregate-rail .aggregate-chat[data-drop="1"] .aggregate-preview { font-size: 0; }
 #selkies-aggregate-rail .aggregate-chat[data-drop="1"] .aggregate-preview::after {
-  content: "松开转发至此会话";
+  content: "松开放入 · 3 秒切换";
+  letter-spacing: -.2px;
   font-size: 12px;
   color: #24588a;
+}
+#selkies-aggregate-rail .aggregate-chat[data-drop="1"][aria-pressed="true"] .aggregate-preview::after {
+  content: "松开放入当前对话";
+}
+#selkies-aggregate-rail:has([data-drop-phase="hover-target"]) .aggregate-chat[data-drop="1"] .aggregate-preview::after {
+  content: "停留 3 秒后拖入右侧";
+}
+#selkies-aggregate-rail:has([data-drop-phase="hover-target"]) .aggregate-chat[data-drop="1"][aria-pressed="true"] .aggregate-preview::after {
+  content: "请拖到右侧松开";
 }
 @media (prefers-reduced-motion: no-preference) {
   #selkies-aggregate-rail .aggregate-utilities::after { transition: opacity .135s cubic-bezier(.2,.76,.22,1); }

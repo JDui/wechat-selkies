@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "root" / "scripts"))
 import aggregate_forward as relay
 from container_download import DownloadError, Downloads
-from xdnd_receiver import choose_type
+from xdnd_receiver import Hover, choose_type
 
 
 class DropRoutingTests(unittest.TestCase):
@@ -25,6 +25,18 @@ class DropRoutingTests(unittest.TestCase):
         self.manager.configure(self.sid, self.client, self.download, self.forward)
         self.lease = self.manager.current()
 
+    def test_dwell_is_once_per_uninterrupted_visit_even_without_pointer_motion(self):
+        hover = Hover()
+        self.assertFalse(hover.update("work", 0))
+        self.assertFalse(hover.update("work", 2.99))
+        self.assertFalse(hover.update("friends", 3))
+        self.assertFalse(hover.update("friends", 5.99))
+        self.assertTrue(hover.update("friends", 6))
+        self.assertFalse(hover.update("friends", 12))
+        self.assertFalse(hover.update(None, 13))
+        self.assertFalse(hover.update("friends", 14))
+        self.assertTrue(hover.update("friends", 17))
+
     def test_only_toolbar_downloads_and_rows_forward(self):
         self.assertEqual(self.manager.geometry(), self.forward["area"])
         for y, route in [(40, None), (110, "work"), (159, "work"), (160, None), (165, "friends"),
@@ -37,6 +49,11 @@ class DropRoutingTests(unittest.TestCase):
         self.manager.event("position", target="work", accepted=True)
         self.assertEqual(self.manager.phase, "forward-target")
         self.assertEqual(self.manager.target, "work")
+        self.manager.event("drop")
+        self.assertEqual(self.manager.phase, "receiving")
+        self.assertIsNone(choose_type("work", ["application/private"]))
+        self.manager.event("position", target="work", accepted=False, hover_only=True)
+        self.assertEqual(self.manager.phase, "hover-target")
         self.manager.event("leave")
         self.assertEqual(self.manager.phase, "idle")
 
@@ -135,6 +152,15 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(sequence, ["XdndEnter", "XdndPosition", "XdndDrop"])
         self.assertEqual(self.verify.call_count, 3)
         self.source.destroy.assert_called_once()
+
+    def test_drop_uses_actual_editor_center_and_rejects_a_moved_window(self):
+        self.destination.update(point=[651, 591], frame=[0, 0, 1000, 700, 300])
+        self.verify.side_effect = [self.destination, {**self.destination, "point": [650, 638]},
+                                   {**self.destination, "frame": [20, 0, 1000, 700, 300]}]
+        self.assertFalse(self.transfer())
+        position = self.main.send_event.call_args_list[1].args[0]
+        self.assertEqual(position.data[1][2], (651 << 16) | 591)
+        self.recipient.change_property.assert_not_called()
 
     def test_chat_switch_before_selection_request_withholds_payload(self):
         self.verify.side_effect = [self.destination, self.destination, None]

@@ -125,6 +125,15 @@ class AggregateBackfillTests(unittest.TestCase):
         rows[2]["avatar_rect"] = (74, 130, 40, 40)
         self.assertFalse(_qq_icon_columns(rows, listing))
 
+    def test_qq_missing_icon_nodes_require_matching_title_gutters(self):
+        listing = (60, 0, 224, 260)
+        rows = [dict(qq_contact=True, showing=True, rect=(60, y, 224, 60),
+                     title_rect=(120, y + 6, 82, 18)) for y in (0, 60)]
+        self.assertFalse(_qq_icon_columns(rows[:1], listing))
+        self.assertEqual(_qq_icon_columns(rows, listing), {(60, 224, 60): (10, 10, 39, 39)})
+        rows[1]["title_rect"] = (68, 66, 82, 18)
+        self.assertFalse(_qq_icon_columns(rows, listing))
+
     def test_painted_filter_keeps_a_two_color_icon_but_not_a_fill_or_separator(self):
         white, dark = b"\xff\xff\xff\x00", b"\x18\x18\x18\x00"
         cases = (

@@ -1194,10 +1194,15 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                 return
             token = payload["id"]
             try:
-                if payload.get("open") is True and not AGGREGATE.command({"action": "open", "id": token})["ok"]:
-                    self._send_json(409, {"ok": False})
+                if "hover" in payload:
+                    from aggregate_forward import hover_chat
+                    ok = hover_chat(AGGREGATE, token, payload["hover"])
+                    self._send_json(200 if ok else 409, {"ok": ok})
                     return
-                target = AGGREGATE.drop_target(token)
+                opening = payload.get("open") is True
+                target = AGGREGATE.drop_target(token, locate=opening)
+                if opening and not target and AGGREGATE.open_drop(token):
+                    target = AGGREGATE.drop_target(token, locate=True)
             except Exception:
                 target = None
             self._send_json(200 if target else 409, {"ok": bool(target), "target": target})

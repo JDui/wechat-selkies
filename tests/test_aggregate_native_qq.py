@@ -109,6 +109,24 @@ class NativeConversationMetadataTests(unittest.TestCase):
         self.assertEqual(scan("甲", image="different"), "different")
         self.assertIsNone(scan("甲", preview="同名且内容改变"))
 
+    def test_qq_slot_shift_keeps_verified_neighbouring_portraits_only(self):
+        source = self.index.sources["qq"]
+
+        def scan(titles, images):
+            rows = [row(str(i), title, "10:20", position=i + 1) for i, title in enumerate(titles)]
+            source.replace("qq", {"handle": "list", "status": "ready", "rows": rows,
+                                  "list_rect": atspi.LIST_RECT}, atspi.FRAME_RECT, images)
+
+        scan("甲乙丙丁", {"0": "a", "1": "b", "2": "c", "3": "d"})
+        old = source.rows["0"]["id"]
+        scan("新甲乙丁", {})
+        self.assertEqual([item.get("avatar") for item in source.rows.values()], [None, "a", "b", "d"])
+        self.assertNotEqual(source.rows["1"]["id"], old)
+        # Both occurrences of 甲 now occupy new slots. Its neighbour
+        # cannot establish continuity either, because 甲 is ambiguous.
+        scan("甲乙甲新", {})
+        self.assertFalse(any(item.get("avatar") for item in source.rows.values()))
+
     def test_read_receipt_expires_on_native_zero_new_count_or_new_preview(self):
         source = self.index.sources["wechat"]
         def scan(count, preview="消息"):

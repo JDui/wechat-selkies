@@ -91,6 +91,39 @@ class NavigationTests(unittest.TestCase):
         self.windows.apply.assert_not_called()
         self.assertFalse(self.clicks)
 
+    def test_held_drag_switch_selects_without_click_or_editor_focus(self):
+        create = self.tree
+
+        def access(seconds):
+            tree = create(seconds)
+            original = tree.call
+
+            def call(path, iface, method, *args, **kwargs):
+                if method == "GetInterfaces":
+                    return ["org.a11y.atspi.Selection"]
+                if method == "GetIndexInParent":
+                    return 1
+                if method == "GetChildAtIndex":
+                    return fixture.OWNER, "/work"
+                if method == "SelectChild":
+                    self.chosen = "/work"
+                    return True
+                if method == "GrabFocus":
+                    self.fail("dwell must leave the source's drag alone")
+                return original(path, iface, method, *args, **kwargs)
+
+            tree.call = call
+            tree.composer = lambda *args: ("/editor", (390, 500, 520, 120), 0)
+            return tree
+
+        with patch.object(self.provider, "_tree", side_effect=access):
+            intent = SimpleNamespace(hover=True, is_set=lambda: False)
+            self.assertTrue(self.mode.open_drop(self.token, intent))
+            self.assertFalse(self.clicks)
+            self.assertEqual(self.mode.drop_target(self.token, locate=True)["point"], [650, 560])
+            self.assertFalse(self.mode.open_drop(self.source.rows[fixture.OWNER + "/news"]["id"], intent))
+            self.assertFalse(self.clicks)
+
     def test_drop_requires_live_selected_row_foreground_owner_and_epoch(self):
         self.assertTrue(self.open()["ok"])
         dest = self.mode.drop_target(self.token)

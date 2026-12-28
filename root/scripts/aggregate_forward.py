@@ -7,7 +7,7 @@ from pathlib import Path
 import select
 import time
 
-from xdnd_receiver import TEXT_TYPES, local_files
+from xdnd_receiver import HOVER_ATOM, TEXT_TYPES, local_files
 
 
 def _allowed(path):
@@ -50,11 +50,47 @@ def prepare(mime, payload):
     raise ValueError("unsupported-content")
 
 
-def _destination(token, activate=False):
-    conn = HTTPConnection("127.0.0.1", int(os.environ.get("NOTIFICATION_BRIDGE_PORT", 38081)),
-                          timeout=24 if activate else 1)
+def request_hover(token, window, serial, box):
+    return _destination(token, hover=[window, serial, *box])
+
+
+def hover_chat(session, token, hover):
+    """Cancel queued navigation on leave, button-up, or a new drag."""
+    from Xlib import X, Xatom, display
+    if (not isinstance(hover, list) or len(hover) != 6 or any(type(v) is not int for v in hover)):
+        return False
+    xid, serial, x, y, width, height = hover
+    conn = display.Display()
     try:
-        conn.request("POST", "/drop-target", body=json.dumps({"id": token, "open": activate}),
+        root = conn.screen().root
+        target = conn.create_resource_object("window", xid)
+        atom = conn.intern_atom(HOVER_ATOM)
+        selection = conn.intern_atom("XdndSelection")
+
+        class HeldDrag:
+            hover = True
+
+            def is_set(self):
+                prop = target.get_property(atom, Xatom.CARDINAL, 0, 2)
+                pointer = root.query_pointer()
+                owner = conn.get_selection_owner(selection)
+                return not (prop and owner and tuple(prop.value) == (serial, owner.id)
+                            and pointer.mask & X.Button1Mask and x <= pointer.root_x < x + width
+                            and y <= pointer.root_y < y + height)
+
+        return session.open_drop(token, HeldDrag())
+    finally:
+        conn.close()
+
+
+def _destination(token, activate=False, *, hover=None):
+    conn = HTTPConnection("127.0.0.1", int(os.environ.get("NOTIFICATION_BRIDGE_PORT", 38081)),
+                          timeout=24 if activate or hover else 1)
+    try:
+        payload = {"id": token, "open": activate}
+        if hover:
+            payload["hover"] = hover
+        conn.request("POST", "/drop-target", body=json.dumps(payload),
                      headers={"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"})
         response = conn.getresponse()
         return json.loads(response.read(1024)).get("target") if response.status == 200 else None
@@ -142,8 +178,11 @@ def deliver(token, content, previous, valid):
             conn.flush()
 
         def verified():
-            return (valid() and _destination(token) == destination and active()
-                    and conn.get_selection_owner(selection) == source)
+            live = _destination(token) if valid() else None
+            # Don't walk the editor again for every MIME request. The
+            # selected row, activation epoch and physical pane must still match.
+            return (live and all(live.get(k) == destination.get(k) for k in ("pid", "xid", "epoch", "frame"))
+                    and active() and conn.get_selection_owner(selection) == source)
 
         send("XdndEnter", version << 24, *offered)
         send("XdndPosition", 0, (x << 16) | y, X.CurrentTime, copy)

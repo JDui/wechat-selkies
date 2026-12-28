@@ -164,7 +164,7 @@
     if (shell.dataset.aggregate === "1") {
       var utilities = shell.closest(".aggregate-utilities");
       if (utilities) utilities.dataset.download = dropText;
-      highlight(phase === "forward-target" && holding ? state.target : "");
+      highlight(holding && (phase === "forward-target" || phase === "hover-target") ? state.target : "");
       if (phase === "forwarded") showNotice(hint, "forwarded:" + state.transfer,
         "已交给目标会话，请在聊天窗口确认", null, 3200);
     }
@@ -193,7 +193,7 @@
       hint.textContent = message; hint.dataset.message = message; hint.dataset.link = link || "";
       if (link) { var retry = document.createElement("a"); retry.href = link; retry.download = ""; retry.textContent = "浏览器未开始？点击下载"; hint.appendChild(retry); }
     }
-    hint.hidden = active || phase === "forward-target" || phase === "forwarding" || !message;
+    hint.hidden = active || phase === "forward-target" || phase === "hover-target" || phase === "forwarding" || !message;
   }
   async function tick() {
     clearTimeout(timer);
@@ -247,8 +247,16 @@
     dragStart = null;
     holding = false;
     highlight("");
-    // The X11 bridge allows a short grace period for a queued XdndDrop.
-    releaseTimer = setTimeout(function () {
+    // Keep the row lease through a queued Drop and its SelectionNotify.
+    // Slow native sources have up to 3 seconds to provide their data.
+    var until = performance.now() + 3350;
+    releaseTimer = setTimeout(function finishDrop() {
+      var shell = document.getElementById("selkies-bottom-action-dock-shell");
+      if (shell?.dataset.dropPhase === "receiving" && performance.now() < until) {
+        tick();
+        releaseTimer = setTimeout(finishDrop, 120);
+        return;
+      }
       routing = false;
       window.selkiesAggregate?.setDragging(false);
       tick();

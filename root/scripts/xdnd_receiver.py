@@ -74,6 +74,24 @@ def map_rect(dock, surface, remote):
     return x0, y0, x1 - x0, y1 - y0
 
 
+HOVER_ATOM = "_AXI_CHAT_HOVER"
+
+
+class Hover:
+    """A single dwell per continuous visit, even with no Position events."""
+    def __init__(self):
+        self.token = self.due = None
+
+    def update(self, token, now):
+        if token != self.token:
+            self.token = token
+            self.due = now + 3 if token else None
+        if self.due is not None and now >= self.due:
+            self.due = None
+            return True
+        return False
+
+
 TEXT_TYPES = ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain")
 OFFER_TYPES = ("text/uri-list", "image/png", *TEXT_TYPES)
 
@@ -135,6 +153,15 @@ def run(manager):
     drag_lease = None
     offered = ()
     route = mime = drop_point = drag_owner = None
+    hover = Hover()
+    hover_atom = connection.intern_atom(HOVER_ATOM)
+    hover_id = 0
+
+    def cancel_hover():
+        if hover.token and hover.due is None:
+            target.delete_property(hover_atom)
+            connection.flush()
+        hover.update(None, 0)
 
     def emit(phase, **fields):
         manager.event(phase, **fields)
@@ -152,6 +179,7 @@ def run(manager):
 
     def reset(phase):
         nonlocal source, accepted, awaiting_selection, release_grace
+        cancel_hover()
         source, accepted, awaiting_selection = None, False, False
         if phase in ("received", "rejected", "cancelled"):
             release_grace = 0
@@ -205,6 +233,7 @@ def run(manager):
                     data = event.data[1]
                     kind = event.client_type
                     if kind == atoms["XdndEnter"]:
+                        cancel_hover()
                         drag_lease = manager.current()
                         source = connection.create_resource_object("window", data[0])
                         source_version = min(5, data[1] >> 24)
@@ -224,14 +253,19 @@ def run(manager):
                             route = manager.destination(drag_lease, data[2] >> 16, data[2] & 0xffff)
                             mime = choose_type(route, offered)
                             valid = bool(mime and drag_owner and accepts_copy(source, data[4], atoms))
+                            if route != hover.token:
+                                cancel_hover()
                             accepted = valid
                             send("XdndStatus", [target.id, 3 if valid else 2, 0, 0,
                                                 atoms["XdndActionCopy"] if valid else 0])
                             deadline = time.monotonic() + 15
-                            emit("position", accepted=valid, target=route)
+                            emit("position", accepted=valid, target=route,
+                                 hover_only=bool(not valid and route and route != "download"
+                                                 and drag_owner and source_version >= 3))
                         elif kind == atoms["XdndLeave"]:
                             reset("leave")
                         elif kind == atoms["XdndDrop"]:
+                            cancel_hover()
                             released = root.query_pointer()
                             drop_point = released.root_x, released.root_y
                             if (accepted and route == manager.destination(drag_lease, *drop_point)
@@ -272,6 +306,22 @@ def run(manager):
                         manager.error_id = str(time.monotonic_ns())
                         send("XdndFinished", [target.id, 0, 0, 0, 0])
                         reset("rejected")
+            # A stationary pointer may never generate another XdndPosition.
+            # Recheck the physical button, owner and both leases every turn.
+            # Private formats can still be dragged into a native pane after
+            # switching. They never enter our COPY/selection conversion path.
+            if (source and source_version >= 3 and route and route != "download" and not awaiting_selection
+                    and button_down and armed and owner == drag_owner
+                    and manager.destination(drag_lease, pointer.root_x, pointer.root_y) == route):
+                now = time.monotonic()
+                deadline = now + 15
+                if hover.update(route, now):
+                    hover_id = (hover_id + 1) & 0xffffffff or 1
+                    target.change_property(hover_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
+                    connection.flush()
+                    manager.hover(drag_lease, route, target.id, hover_id)
+            elif hover.token:
+                cancel_hover()
             if source and (time.monotonic() > deadline or (not awaiting_selection and
                           not pointer.mask & X.Button1Mask and time.monotonic() > release_grace)):
                 if awaiting_selection:

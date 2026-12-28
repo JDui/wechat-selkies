@@ -123,7 +123,7 @@ class Downloads:
             if area is None:
                 if self.lease and self.lease[:2] == (sid, client):
                     self.lease = None
-                    if self.phase in ("target", "dragging", "unsupported", "forward-target"):
+                    if self.phase in ("target", "dragging", "unsupported", "forward-target", "hover-target", "receiving"):
                         self.phase = "idle"
                 return
             if self.lease and self.lease[2] > now and self.lease[:2] != (sid, client):
@@ -169,18 +169,38 @@ class Downloads:
                 return
             self.target = ""
             if phase == "position" and fields.get("target", DOWNLOAD):
-                if not fields.get("accepted"):
+                if fields.get("hover_only"):
+                    self.phase, self.target = "hover-target", fields["target"]
+                elif not fields.get("accepted"):
                     self.phase = "unsupported"
                 elif fields.get("target", DOWNLOAD) == DOWNLOAD:
                     self.phase = "target"
                 else:
                     self.phase = "forward-target"
                     self.target = fields["target"]
+            elif phase == "drop" and self.phase == "forward-target":
+                self.phase = "receiving"
             elif phase in ("armed", "enter", "position"):
                 self.phase = "dragging"
             elif (phase in ("received", "idle", "leave", "cancelled")
                   and self.phase not in ("error", "forwarded")):
                 self.phase = "idle"
+
+    def hover(self, lease, token, window, serial):
+        from aggregate_forward import request_hover
+        box = next((row[:4] for row in lease[5] if row[4] == token), None)
+        if not box or self.forwarding:
+            return
+
+        def work():
+            try:
+                request_hover(token, window, serial, box)
+            except Exception:
+                # The original drag remains live, including on slow or
+                # unsupported clients. A later drop is handled independently.
+                pass
+
+        threading.Thread(target=work, name="selkies-hover", daemon=True).start()
 
     def forward(self, lease, token, mime, payload, owner):
         from aggregate_forward import prepare, deliver

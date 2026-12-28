@@ -352,9 +352,8 @@ class Source:
                     status = "partial"
             merged.update(parsed)
             parsed = merged
-        if (app == "qq" and self.rows and parsed and scanned.get("handle") and
-                not self.recycled and not replaced and not scanned.get("unstable")):
-            self._retain_qq_portraits(parsed, ordinals)
+        if app == "qq" and self.rows and parsed and scanned.get("handle") and not scanned.get("unstable"):
+            self._retain_qq_portraits(parsed, ordinals, stable=not self.recycled and not replaced)
         self.changed = activity
         # When the same viewport's object slots all change identities on a
         # scroll, neither the slot count nor its computed setsize is global.
@@ -376,26 +375,38 @@ class Source:
         elif not self.catalog:
             self.rows = old_rows
 
-    def _retain_qq_portraits(self, parsed, ordinals):
-        # QQ often updates a preview behind WeChat, where an uncomposited
-        # window cannot be sampled. The next verified image always wins.
-        # Do not infer continuity from a name or a recycled slot alone.
+    def _retain_qq_portraits(self, parsed, ordinals, *, stable):
+        # A new message at the top of a virtual list can shift every slot.
+        # Preserve only the picture, never a token or an activation binding.
         old_titles = Counter(row["title"] for row in self.entries())
         new_titles = Counter(row["title"] for row in parsed.values())
-        keys = list(parsed)
-        old_keys = list(self.rows)
+        keys, old_keys = list(parsed), list(self.rows)
+        previous = {signature(row): i for i, row in enumerate(self.rows.values())}
         for i, key in enumerate(keys):
-            row, old = parsed[key], self.rows.get(key)
-            if (row.get("avatar") or not old or not old.get("avatar") or row["id"] != old["id"]
-                    or old_titles[row["title"]] != 1 or new_titles[row["title"]] != 1
-                    or ordinals[key][1] != self.ordinals[key][1] or i >= len(old_keys) or old_keys[i] != key):
+            row = parsed[key]
+            if (row.get("avatar") or old_titles[row["title"]] != 1 or new_titles[row["title"]] != 1):
                 continue
-            # Require an unchanged neighbour in this same list at this same
-            # offset. A page turn, a solitary item or a homonym fails closed.
-            if any(0 <= j < min(len(keys), len(old_keys)) and keys[j] == old_keys[j]
-                   and signature(parsed[keys[j]]) == signature(self.rows[keys[j]])
-                   for j in (i - 1, i + 1)):
-                row["avatar"] = old["avatar"]
+            j = previous.get(signature(row))
+            if j is None:
+                # A changed preview requires the same verified slot and ordinal.
+                if (not stable or i >= len(old_keys) or old_keys[i] != key
+                        or self.rows[key]["id"] != row["id"] or ordinals[key][1] != self.ordinals[key][1]):
+                    continue
+                j = i
+            old = self.rows[old_keys[j]]
+            if not old.get("avatar"):
+                continue
+            # A remount must keep an adjacent, distinct full fingerprint on
+            # the same side. Never join isolated names or ambiguous contacts.
+            for d in (-1, 1):
+                if not (0 <= i + d < len(keys) and 0 <= j + d < len(old_keys)):
+                    continue
+                neighbour = parsed[keys[i + d]]
+                if (signature(neighbour) == signature(self.rows[old_keys[j + d]])
+                        and old_titles[neighbour["title"]] == new_titles[neighbour["title"]] == 1
+                        and (keys[i + d] == old_keys[j + d] or signature(row) == signature(old))):
+                    row["avatar"] = old["avatar"]
+                    break
 
 
 class ChatIndex:

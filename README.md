@@ -14,7 +14,7 @@
 
 ![侧栏收起后，左侧保留会话头像和未读提醒，右侧显示完整的 QQ 群聊与引用消息](docs/images/aggregate-315-folded.png)
 
-> 两幅预览均使用 3.1.5 版聚合栏和模拟聊天画面。头像、昵称、群名、图片及消息均为虚构内容。[下载 3.1.5](https://github.com/JDui/wechat-selkies/releases/tag/v3.1.5) · [从源码构建](#构建-amd-镜像)
+> 两幅预览均使用 3.1.5 版聚合栏和模拟聊天画面。头像、昵称、群名、图片及消息均为虚构内容。当前源码为 `3.1.6`。[下载 3.1.5](https://github.com/JDui/wechat-selkies/releases/tag/v3.1.5) · [从源码构建](#构建-amd-镜像)
 
 ## 主要功能
 
@@ -64,9 +64,9 @@
 - **找不到会话时，直接点上方的微信或 QQ。** 聚合栏暂时收起，原生窗口铺满画面。可在客户端中搜索、滚动、打开聊天。点左边缘的“返回聚合”即可恢复刚才的搜索、位置和侧栏宽度。收起侧栏时也可点击平台图标。应用未启动时点击会先启动它。
 - 应用有未读提醒但没有可定位的未读行时，双箭头会打开对应的原生列表。若会话位置已被复用，或同名联系人无法区分，程序会拒绝不确定的跳转。处理登录、文件选择和通话弹窗后可点刷新重试。
 - **使用原工具栏**。剪贴板双向传输、网速和往返延迟沿用原有显示偏好。剪贴板按钮可在「妙妙小工具 → 界面与操作 → 工具栏剪贴板按钮」开启。两枚剪贴板按钮与 QQ 邮箱、下一条未读、刷新共用一行。返回桌面后保留原浮动栏的位置和显示设置。
-- **拖到会话转发**。从远端微信、QQ 或文件管理器拖到左栏，看到会话高亮后松开。聚合模式先核对会话，再交给目标客户端处理，不模拟回车。是否接受、是否显示发送确认取决于客户端。无法确认当前选中行、同名冲突、弹窗遮挡、登录状态变化时会中止。拖动期间列表暂缓重排。
+- **跨会话拖放**。从远端微信、QQ 或文件管理器拖到左栏，看到目标会话高亮后松开，内容会按原生拖放交给该会话的输入框。按住不放，在同一行停留 3 秒会尝试切换对话，之后可以继续拖到右侧再松开。移到另一行会重新计时。整个过程不会模拟回车。是否接受、是否显示发送确认取决于客户端。无法确认当前选中行、同名冲突、弹窗遮挡、登录状态变化时会中止。拖动期间列表暂缓重排。
 - **下载到本机**。从容器拖一个已下载的文件到左栏底部按钮行，显示“拖入以下载到本机”后松开。网速、状态条、会话区和展开按钮均不触发下载。桌面模式沿用原来的浮动工具栏。
-- **适用范围**。两种落点共用容器原生拖放接收器和文件来源目录设置。转发支持 X11 XDND 的本地文件 URI、UTF-8 纯文本（最多 64 KiB）和直接提供的小型 PNG（最多 192 KiB）。只提供应用私有格式的消息、未下载的云端附件或分块传输无法直接转发。电脑本地文件拖进浏览器仍走原来的上传流程。
+- **适用范围**。两种落点共用容器原生拖放接收器和文件来源目录设置。转发支持 X11 XDND 的本地文件 URI、UTF-8 纯文本（最多 64 KiB）和直接提供的小型 PNG（最多 192 KiB）。只提供应用私有格式的消息、未下载的云端附件或分块传输无法直接转发。若提示“停留 3 秒后拖入右侧”，请等会话切换后把内容拖到原生窗口中松开。电脑本地文件拖进浏览器仍走原来的上传流程。
 - **打开 QQ 邮箱**。左下角信封在新标签页打开 [QQ 邮箱网页版](https://mail.qq.com/)，沿用本机浏览器登录状态。需要 QQ 原生跳转时点搜索框下的 QQ，使用客户端自己的邮箱按钮。若它调用系统浏览器，启用「链接本地打开」后可在确认框继续跳转。是否免登录取决于客户端和邮箱服务。
 - 聚合模式没有分屏。桌面的分屏菜单、自动分屏、QQ 空闲失焦和可选的悬浮分屏工具在聚合期间暂停。返回桌面时恢复仍存在的主窗口布局，桌面的自动分屏偏好不变。附属弹窗的位置和固定尺寸登录窗的最大化标志可能变化。
 - 同一容器桌面的浏览器共享模式。刷新页面会重新同步，保留 `/config` 重启时会沿用上次选择。`/config/state/aggregate-mode.json` 只记 `desktop` 或 `aggregate`，缺失或损坏时默认桌面。写入失败时本次切换仍生效，界面会提示未保存。窗口位置和会话索引只留在内存中。如需保留原先的窗口布局，请在重启服务前切回桌面。
@@ -74,6 +74,11 @@
 镜像默认启用 Linux AT-SPI 无障碍支持。设 `SELKIES_AGGREGATE_ACCESSIBILITY=false` 后重建容器可关闭新增支持，自动会话同步也将不可用。只在聚合期间扫描会话列表，索引保存在内存中，返回桌面即清空。连接同一桌面的浏览器会共享该列表。未验证真实登录后的覆盖范围。详见[会话覆盖与原生列表兜底](docs/features/aggregate-coverage.md)和[首版性能与兼容性记录](docs/features/aggregate-mode-validation.md)。
 
 ## 近期更新
+
+### 3.1.6（未发布）
+
+- QQ 窗口被遮挡或头像移出屏幕时，支持通过 XComposite 读取已核对的头像区域。列表整体移位时，结合会话摘要、时间与相邻行核对旧头像。
+- 拖到会话上松开会优先定位原生输入框。按住停留 3 秒可在支持无障碍选中的客户端中切换会话并继续拖动。
 
 ### 3.1.5
 
@@ -235,10 +240,10 @@ docker tag ghcr.io/jdui/wechat-selkies:3.1.5 wechat-selkies:3.1.5
 
 硬件编码与客户端解码效果取决于目标设备。详见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
-以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.5`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
+以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.6`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
 
 ```bash
-docker build -t wechat-selkies:3.1.5 .
+docker build -t wechat-selkies:3.1.6 .
 ```
 
 启动：
@@ -510,7 +515,7 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:3.1.5 .
+docker build -t wechat-selkies:3.1.6 .
 ```
 
 请使用支持 Dockerfile 1.19 的 BuildKit / buildx。默认镜像完整内置微信、QQ、输入与无障碍支持、字体、音视频组件和 AMD 驱动用户态库（AMD64）。普通启动无需补装这些组件。构建阶段只导出最终文件系统，微信、QQ 和字体独立分层，避免把旧版库、过期的包索引和编译环境带到 NAS。
@@ -519,7 +524,7 @@ docker build -t wechat-selkies:3.1.5 .
 
 - `TARGETPLATFORM` / `BUILDPLATFORM` 由 BuildKit 注入。未指定目标平台时按基础镜像架构选择微信和 QQ 安装包。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.5 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.6 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 默认构建从腾讯获取 QQ 3.2.36 的临时下载链接，按架构校验 SHA-256。若构建网络无法访问腾讯服务，可用 `QQ_LOCAL_URL` 指向已自行校验的同架构安装包。示例使用本地 HTTP 服务。
 
@@ -532,13 +537,13 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.5 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.6 .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-3.1.5-amd.tar wechat-selkies:3.1.5
+docker save -o wechat-selkies-3.1.6-amd.tar wechat-selkies:3.1.6
 ```
 
 仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ、字体安装和镜像精简脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。

@@ -644,7 +644,7 @@ class _Tree:
         pin_icon = None
         # QQ's item__info can put the clock before the name. Remember which
         # text is in the header, separately from the summary and avatar.
-        qq_item = app == "qq" and "recent-contact-item" in _identifier(attrs).split()
+        qq_item = app == "qq" and bool(_QQ_ITEM.search(_identifier(attrs)))
         if qq_item:
             row["qq_contact"] = True
         todo = [(p, 0, False, False, False) for p in reversed(children)]
@@ -726,7 +726,11 @@ class _Tree:
             if leading and not exact and re.fullmatch(
                     r"\d{1,2}:\d{2}|(?:昨天|今天|前天)|消息免打扰|\d+\+|(?:已)?置顶(?:聊天|会话)?", value):
                 leading = False
-            if not content and (exact or leading):
+            # QQ may export a clock before the name. Use the real header
+            # label to bound the avatar when the image node itself is absent.
+            header_name = (info and not re.fullmatch(
+                r"\d{1,2}:\d{2}|昨天|今天|前天|星期[一二三四五六日]|\d{1,2}[-/]\d{1,2}", value))
+            if not content and (exact or leading or header_name):
                 # A generated avatar can be an AT-SPI label (one initial).
                 # Do not prepend its glyph to the conversation preview.
                 if exact and len(parts) == 1 and len(parts[0]) == 1 and parts[0] in value:
@@ -862,7 +866,7 @@ class _Tree:
             pending.extend((child, depth + 1, header) for child in self.children(path, 32))
         return None if pending or self.partial else False
 
-    def focus_composer(self, app, listing, frame, verify):
+    def composer(self, app, listing, frame):
         # Read structure and geometry only. Never read editor contents, click
         # guessed coordinates, traverse chat logs or change the user's draft.
         outer, nav = self.rect(frame), self.rect(listing)
@@ -906,10 +910,15 @@ class _Tree:
             return
         path, bounds = editors[0]
         flags = self.state(path)
-        if (flags & (1 << 12) or flags & _DEFUNCT or not flags & _SHOWING or not flags & (1 << 7)
-                or self.rect(path) != bounds or not self.belongs(path, pane or frame, 14) or not verify()):
+        if (flags & _DEFUNCT or not flags & _SHOWING or not flags & (1 << 7)
+                or self.rect(path) != bounds or not self.belongs(path, pane or frame, 14)):
             return
-        self.call(path, _COMPONENT, "GrabFocus")
+        return path, bounds, flags
+
+    def focus_composer(self, app, listing, frame, verify):
+        editor = self.composer(app, listing, frame)
+        if editor and not editor[2] & (1 << 12) and verify():
+            self.call(editor[0], _COMPONENT, "GrabFocus")
 
     def rebind(self, app, listing, guard):
         # Qt often exports a complete label at the top level. Batch those
@@ -974,6 +983,20 @@ class _Tree:
             if label.splitlines()[0].strip() in titles:
                 matches.append(item)
         return not self.partial and matches == [target]
+
+
+def _select_drag_row(tree, listing, item, validated):
+    """Select a verified direct child or single-column Qt table row."""
+    index = tree.call(item, _ACCESSIBLE, "GetIndexInParent")
+    if type(index) is not int or index < 0:
+        return False
+    if (tree.supports(listing, _SELECTION) and validated()
+            and tree.local(tree.call(listing, _ACCESSIBLE, "GetChildAtIndex", "(i)", (index,))) == item):
+        return tree.call(listing, _SELECTION, "SelectChild", "(i)", (index,))
+    if (tree.supports(listing, _TABLE) and tree.prop(listing, "NColumns") == 1 and validated()
+            and tree.local(tree.call(listing, _TABLE, "GetAccessibleAt", "(ii)", (index, 0))) == item):
+        return tree.call(listing, _TABLE, "AddRowSelection", "(i)", (index,))
+    return False
 
 
 def _click(pid, point, recheck):
@@ -1551,7 +1574,7 @@ class AccessibleChats:
             except Exception:
                 return False
 
-    def selected_row(self, app, pid, key):
+    def selected_row(self, app, pid, key, *, locate_editor=False):
         """Live confirmation for a pending native drop. Never generate input."""
         with self._activation_lock:
             tree = self._tree(.45)
@@ -1564,7 +1587,18 @@ class AccessibleChats:
                     or not tree.belongs(item, listing)):
                 return None
             if tree.selected(listing, item) or (app == "wechat" and tree.wechat_confirm(listing, frame, item)):
-                return tree.row(app, item)
+                tree.read_decorations = False
+                row = tree.row(app, item)
+                if row and locate_editor:
+                    tree.deadline = time.monotonic() + .16
+                    tree.call_limit_ms = 40
+                    try:
+                        editor = tree.composer(app, listing, frame)
+                        if editor:
+                            row["composer"] = editor[1]
+                    except TimeoutError:
+                        pass
+                return row
         return None
 
     def activate(self, app, pid, key, guard):
@@ -1695,8 +1729,11 @@ class AccessibleChats:
                         return None
                     return _point(current["rect"], tree.viewport(listing, frame))
 
-                point = live_point(row)
-                if not point and tree.supports(item, _COMPONENT):
+                # An XDND source holds a pointer grab. Do not warp, click,
+                # release the button or focus the editor during dwell.
+                hover = getattr(guard, "hover", False)
+                point = None if hover else live_point(row)
+                if not hover and not point and tree.supports(item, _COMPONENT):
                     # ATSPI_SCROLL_ANYWHERE. Never scroll as part of passive scans.
                     tree.call(item, _COMPONENT, "ScrollTo", "(u)", (6,))
                     time.sleep(0.045)
@@ -1717,11 +1754,17 @@ class AccessibleChats:
                 elif app == "qq" and tree.supports(item, _ACTION):
                     # Never call Action.DoAction on WeChat custom Qt delegates.
                     actions = tree.call(item, _ACTION, "GetActions") or []
+                    names_for_open = {"click", "activate", "open", "点击", "打开"}
+                    if hover:
+                        names_for_open.update({"press", "select", "选择"})
                     index = next((i for i, info in enumerate(actions)
-                                  if info[0].casefold() in {"click", "activate", "open", "点击", "打开"}), None)
-                    if index is None or not validated() or not tree.call(item, _ACTION, "DoAction", "(i)", (index,)):
+                                  if info[0].casefold() in names_for_open), None)
+                    if index is not None:
+                        if not validated() or not tree.call(item, _ACTION, "DoAction", "(i)", (index,)):
+                            return False
+                    elif not hover or not _select_drag_row(tree, listing, item, validated):
                         return False
-                else:
+                elif not hover or not _select_drag_row(tree, listing, item, validated):
                     return False
                 if native_page:
                     return OpenedPage() if not cancelled() else False

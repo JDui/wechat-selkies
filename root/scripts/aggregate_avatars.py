@@ -85,17 +85,20 @@ def _avatar(row, listing, *, painted=False):
 
 def _qq_icon_columns(rows, listing):
     """Calibrate a missing QQ icon node only from matching contact cells."""
-    templates = {}
+    templates, gutters = {}, {}
     for row in rows:
-        if not row.get("qq_contact") or not row.get("showing") or not row.get("avatar_rect"):
+        if not row.get("qq_contact") or not row.get("showing"):
             continue
+        # Even when Chromium omits every image node, a pair of matching
+        # title gutters proves the icon column on other rows of this layout.
         rect = _avatar(row, listing)
         if not rect:
             continue
         x, y, w, h = row["rect"]
         offset = rect[0] - x, rect[1] - y, rect[2], rect[3]
-        templates.setdefault((x, w, h), {}).setdefault(offset, set()).add(y)
-    return {size: offset for size, patterns in templates.items() if len(patterns) == 1
+        source = templates if row.get("avatar_rect") else gutters
+        source.setdefault((x, w, h), {}).setdefault(offset, set()).add(y)
+    return {size: offset for size, patterns in {**gutters, **templates}.items() if len(patterns) == 1
             for offset, positions in patterns.items() if len(positions) >= 2}
 
 
@@ -191,6 +194,8 @@ class AvatarCache:
         self._version = 0
         self._display = None
         self._atoms = {}
+        self._redirected = None
+        self.retry_qq = False
 
     def invalidate(self):
         """A user refresh requests resampling without touching the scanner's X11 state."""
@@ -205,9 +210,10 @@ class AvatarCache:
         self._stable.clear()
         self._attempts.clear()
         self._retry.clear()
-        self._disconnect()
+        self.release_display()
 
-    def _disconnect(self):
+    def release_display(self):
+        self._redirected = None  # Closing this X connection also releases its redirection.
         self._atoms.clear()
         if self._display is not None:
             try:
@@ -251,8 +257,8 @@ class AvatarCache:
         active = tuple(self._property(root, "_NET_ACTIVE_WINDOW")) == (win.id,)
         return root, bounds, (0, 0, desktop.width, desktop.height), title, active, geom.border_width
 
-    def _backing(self, win, bounds, border):
-        """Only name an existing redirected pixmap. Never redirect, map or raise."""
+    def _backing(self, win, bounds, border, *, allow_redirect=False):
+        """Prefer existing backing. Only the verified QQ main client may opt in."""
         from Xlib import error
         if not self._display.has_extension("Composite"):
             return None
@@ -263,6 +269,18 @@ class AvatarCache:
         if errors.get_error():
             # BadMatch is ordinary on an uncomposited Openbox desktop.
             pixmap.display.free_resource_id(pixmap.id)
+            if allow_redirect and isinstance(errors.get_error(), error.BadMatch) and not self._redirected:
+                # The native list can be behind WeChat or left of x=0. Ask
+                # X to maintain just this client's pixels; automatic mode
+                # preserves normal display, stacking, focus and input.
+                from Xlib.ext import composite
+                redirect = error.CatchError()
+                win.composite_redirect_window(composite.RedirectAutomatic, onerror=redirect)
+                self._display.sync()
+                if not redirect.get_error():
+                    self._redirected = win.id
+                    # Do not sample the initial surface during allocation.
+                    # Allow the client to repaint on its own event loop.
             return None
         geom = pixmap.get_geometry()
         if (geom.width, geom.height) != (bounds[2] + 2 * border, bounds[3] + 2 * border):
@@ -358,6 +376,10 @@ class AvatarCache:
         return now - cached[0] < _RECHECK + backoff
 
     def augment(self, app, pid, xid, rows, list_rect, *, verify=None, foreground=True):
+        if app == "qq":
+            self.retry_qq = False
+            if self._redirected and self._redirected != xid:
+                self.release_display()
         listing = _box(list_rect)
         if not listing or app not in CLASSES or not pid or not xid:
             return {}
@@ -418,9 +440,19 @@ class AvatarCache:
             if (not _inside(listing, bounds) or listing[0] + listing[2] > bounds[0] + 0.7 * bounds[2]
                     or (not active and not verify)):
                 return result
+            missing = {i for i in pending if i[3] not in result} if app == "qq" else set()
             pending = self._batch(pending, now, version, active)
             if not pending:
                 return result
+            # A cached window ID alone is insufficient to start redirection.
+            # Confirm the mounted rows before touching any backing surface.
+            if missing:
+                self.retry_qq = any(self._retry.get(i, (0, 0))[1] <= .5 for i in missing)
+            if verify:
+                live = verify([row for _, row in pending.values()])
+                pending = {i: pair for i, pair in pending.items() if i[3] in live}
+                if not pending:
+                    return result
             obstacles = self._obstructions(win, root) if active else None
             direct = {i for i, (rect, _) in pending.items()
                       if _inside(rect, desktop) and self._visible(rect, obstacles)}
@@ -429,15 +461,12 @@ class AvatarCache:
                 # Never fall back to visible screen pixels for covered rows.
                 # A window-specific backing can work even under a popup.
                 try:
-                    pixmap = self._backing(win, bounds, border)
+                    pixmap = self._backing(win, bounds, border, allow_redirect=app == "qq")
                 except Exception:
                     pass  # Other, unobstructed rows remain readable.
             fresh = {}
             try:
                 pending = {i: pair for i, pair in pending.items() if i in direct or pixmap}
-                if verify and pending:
-                    live = verify([row for _, row in pending.values()])
-                    pending = {i: pair for i, pair in pending.items() if i[3] in live}
                 for identity, (rect, row) in pending.items():
                     surface, offset = (win, 0) if identity in direct else (pixmap, border)
                     x, y, w, h = rect
@@ -469,9 +498,17 @@ class AvatarCache:
                         self._retry.pop(identity, None)
                         result[identity[3]] = data
                         self._remember(identity, now, data, version, pixels)
+            if app == "qq":
+                if self.retry_qq and all(i[3] in result for i in missing):
+                    self.retry_qq = False
+                if (self._redirected and active and _inside(listing, desktop)
+                        and self._visible(listing, obstacles)):
+                    # Once the whole list is directly readable again, don't
+                    # keep paying for a full-size background surface.
+                    self.release_display()
             return result
         except Exception:
             # A transient X11 failure must not erase both clients' verified
             # pictures. They still expire and require an exact identity match.
-            self._disconnect()
+            self.release_display()
             return result

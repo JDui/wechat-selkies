@@ -780,7 +780,7 @@
           .some(key => last[key] !== item[key])) updateRow(node, item, last);
         row.item = item;
       }
-      const pressed = String(item.id === state.active_conversation);
+      const pressed = String(item.id === selectedId);
       if (node.getAttribute("aria-pressed") !== pressed) node.setAttribute("aria-pressed", pressed);
       if (openingId === item.id) node.dataset.opening = "1";
       else if (node.dataset.opening) delete node.dataset.opening;
@@ -797,17 +797,20 @@
     animateOrder(prior);
   }
 
+  function markSelected(id) {
+    if (selectedId === id) return;
+    rows.get(selectedId)?.node.setAttribute("aria-pressed", "false");
+    rows.get(id)?.node.setAttribute("aria-pressed", "true");
+    selectedId = id;
+  }
+
   function renderChats(reason) {
     const query = rail.dataset.folded === "1" ? "" : search.value.trim().toLowerCase();
     if (!reason && listRevision === state.revision && query === filterKey) return;
     const nextSelected = state.active_conversation;
     if (!reason && state.enabled && !query && !filterKey && filtered === entriesInView()) {
       listRevision = state.revision;
-      if (selectedId !== nextSelected) {
-        rows.get(selectedId)?.node.setAttribute("aria-pressed", "false");
-        rows.get(nextSelected)?.node.setAttribute("aria-pressed", "true");
-        selectedId = nextSelected;
-      }
+      markSelected(nextSelected);
       showEmpty(filtered.length);
       return;
     }
@@ -1181,7 +1184,11 @@
     // to the last rendered revision until release.
     if (dragging && next.enabled && !next.native && !state.native && state.enabled &&
         state.inset === next.inset) {
-      if (!deferredSnapshot || next.revision > deferredSnapshot.next.revision) deferredSnapshot = { next, base, tokens };
+      if (!deferredSnapshot || next.revision > deferredSnapshot.next.revision) {
+        deferredSnapshot = { next, base, tokens };
+        // Dwell navigation updates selection without moving the drop zones.
+        if (typeof next.active_conversation === "string") markSelected(next.active_conversation);
+      }
       return;
     }
     const started = performance.now();
