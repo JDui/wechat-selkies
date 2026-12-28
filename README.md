@@ -14,7 +14,7 @@
 
 ![侧栏收起后，左侧保留会话头像和未读提醒，右侧显示完整的 QQ 群聊与引用消息](docs/images/aggregate-315-folded.png)
 
-> 两幅预览均使用 3.1.5 版聚合栏和模拟聊天画面。头像、昵称、群名、图片及消息均为虚构内容。当前源码为 `3.1.5`，下方拉取示例使用已发布的 `3.0.1` 镜像。要体验图中的新版侧栏和切换动效，请[从源码构建](#构建-amd-镜像)。
+> 两幅预览均使用 3.1.5 版聚合栏和模拟聊天画面。头像、昵称、群名、图片及消息均为虚构内容。[下载 3.1.5](https://github.com/JDui/wechat-selkies/releases/tag/v3.1.5) · [从源码构建](#构建-amd-镜像)
 
 ## 主要功能
 
@@ -75,7 +75,9 @@
 
 ## 近期更新
 
-### 3.1.5（未发布）
+### 3.1.5
+
+本次发布包含下方 3.1.0 至 3.1.4 的开发阶段改动。镜像精简了重复的系统层和开发工具，微信、QQ、字体和音视频组件仍随镜像提供。
 
 - 收起侧栏后为聊天区多留出 20 px，头像和工具按钮与客户端状态点对齐。双气泡图标中的箭头表示展开或收起。
 - QQ 翻页补读也采集已核对的头像。沿用时间和容量上限，避免未绘制或被遮挡的图标覆盖已有头像。
@@ -223,8 +225,8 @@
 Linux AMD64 和 ARM64 共用以下标签，Docker 会自动选择对应架构。下方启动示例使用本地短名。
 
 ```bash
-docker pull ghcr.io/jdui/wechat-selkies:3.0.1
-docker tag ghcr.io/jdui/wechat-selkies:3.0.1 wechat-selkies:3.0.1
+docker pull ghcr.io/jdui/wechat-selkies:3.1.5
+docker tag ghcr.io/jdui/wechat-selkies:3.1.5 wechat-selkies:3.1.5
 ```
 
 ### 构建 AMD 镜像
@@ -251,7 +253,7 @@ docker run -d \
   -e PASSWORD=1234 \
   --shm-size=1g \
   --restart unless-stopped \
-  wechat-selkies:3.0.1
+  wechat-selkies:3.1.5
 ```
 
 访问：
@@ -274,7 +276,7 @@ docker compose up -d --build
 ```yaml
 services:
   wechat-selkies:
-    image: wechat-selkies:3.0.1
+    image: wechat-selkies:3.1.5
     container_name: wechat-selkies
     init: true
     ports:
@@ -445,7 +447,7 @@ docker run -d \
   -v ./config:/config \
   --entrypoint python3 \
   --restart unless-stopped \
-  wechat-selkies:3.0.1 \
+  wechat-selkies:3.1.5 \
   -u /scripts/lan_discovery_service.py
 ```
 
