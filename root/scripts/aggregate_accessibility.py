@@ -14,7 +14,7 @@ import time
 from xml.etree import ElementTree
 
 from aggregate_labels import muted_label
-from aggregate_windows import COUNT, MAIN_TITLES
+from aggregate_windows import COUNT, MAIN_TITLES, OpenedPage
 
 
 _ROOT = "/org/a11y/atspi/accessible/root"
@@ -49,6 +49,10 @@ _QQ_RECENT = re.compile(r"(?:^|\s)recent[-_]?(?:contact|chat|session|conversatio
                         r"(?:(?:[-_]?list)?[-_]*item)?(?:\s|$|--)")
 _QQ_WRAPPERS = _GROUPS | {"landmark", "navigation", "scroll pane", "viewport"}
 _QQ_ROWS = _GROUPS | {"push button", "button", "link"}
+_QQ_HEADER = re.compile(r"(?:^|[\s_-])(?:head|header|title|titlebar)(?:$|[\s_-])")
+_QQ_TEXT = {"label", "static", "static text"}
+_QQ_PANE = _GROUPS | {"root pane", "split pane", "layered pane", "document web", "document frame",
+                     "document", "landmark", "page", "heading", "header", "title bar"}
 _MAX_ROWS = 8192
 _PAGE = 96
 _HEAD = 12
@@ -797,6 +801,65 @@ class _Tree:
         child = self._wechat_frame(listing, frame)
         return (self.label(child) or None) if child else None
 
+    def qq_page_visible(self, listing, frame, edge, title):
+        """A partial or slow probe cannot establish that a header was absent."""
+        deadline, partial = self.deadline, self.partial
+        limit = time.monotonic() + .12
+        self.deadline = min(deadline, limit) if deadline else limit
+        self.partial = False
+        try:
+            return self._qq_heading(listing, frame, edge, title)
+        except TimeoutError:
+            return None
+        finally:
+            self.deadline, self.partial = deadline, partial
+
+    def _qq_heading(self, listing, frame, edge, title):
+        """Look for a visible page heading outside the verified contact column."""
+        outer = self.rect(frame)
+        if not outer or edge is None or self.state(frame) & _DEFUNCT:
+            return None
+        x, y, w, h = outer
+        if not x + 60 <= edge <= x + w - 160:
+            return None
+        bottom = y + min(128, h // 3)
+        pending = deque([(frame, 0, False)])
+        seen = set()
+        while pending and len(seen) < 96:
+            path, depth, header = pending.popleft()
+            if path == listing or path in seen:
+                continue
+            if depth > 16:
+                self.partial = True
+                continue
+            seen.add(path)
+            if path != frame:
+                role = self.role(path)
+                # Chromium can expose a div header with a static text child.
+                # Never enumerate lists, embedded content, dialogs or editors.
+                if role not in _QQ_PANE and role not in _QQ_TEXT:
+                    continue
+                box = self.rect(path)
+                if box and (box[0] + box[2] <= edge or box[1] >= bottom or box[1] + box[3] <= y):
+                    continue
+                attrs = self.attrs(path)
+                marker = _identifier(attrs)
+                if _QQ_ITEM.search(marker) or _QQ_LIST.search(marker):
+                    continue
+                tag = attrs.get("tag") or attrs.get("html-tag")
+                header = (header or role in {"heading", "header", "title bar"}
+                          or tag in {"header", "h1", "h2"} or bool(_QQ_HEADER.search(marker)))
+                if (header and box and edge <= box[0] and box[0] + box[2] <= x + w
+                        and y <= box[1] and box[1] + box[3] <= bottom):
+                    flags = self.state(path)
+                    if (flags & _SHOWING and not flags & _DEFUNCT and COUNT.sub("", self.label(path)) == title
+                            and self.belongs(path, frame, 16)):
+                        return True
+                if role in _QQ_TEXT:
+                    continue
+            pending.extend((child, depth + 1, header) for child in self.children(path, 32))
+        return None if pending or self.partial else False
+
     def focus_composer(self, app, listing, frame, verify):
         # Read structure and geometry only. Never read editor contents, click
         # guessed coordinates, traverse chat logs or change the user's draft.
@@ -1501,6 +1564,7 @@ class AccessibleChats:
         return None
 
     def activate(self, app, pid, key, guard):
+        """Return True for a chat, OpenedPage for a verified category, or False."""
         # GDBusConnection permits concurrent calls. Renderer enumeration,
         # thumbnails and paging must not queue a visible click behind a scan.
         with self._activation_lock:
@@ -1567,7 +1631,24 @@ class AccessibleChats:
                 # Some virtual Qt models retain selection on the same slot
                 # when its label changes. An explicit off-page navigation
                 # must actually activate the freshly validated destination.
-                if not paged and (row["selected"] or tree.selected_child(listing) == item):
+                selected = not paged and (row["selected"] or tree.selected_child(listing) == item)
+                # A QQ category can leave the old chat highlighted or unmount
+                # the list. Retain the boundary, never a point to click again.
+                page_title = getattr(guard, "page_title", "") if app == "qq" else ""
+                page_window = getattr(guard, "page_window", None) if page_title else None
+                previous = getattr(guard, "previous_page", "") if app == "qq" else ""
+                leaving = ""
+                if page_title or (selected and previous):
+                    nav = tree.rect(listing)
+                    edge = nav[0] + nav[2] if nav else None
+                    visible = tree.qq_page_visible(listing, frame, edge, page_title or previous)
+                    if page_title == previous and visible is not False:
+                        return OpenedPage() if visible and not cancelled() else False
+                    if selected and previous and not page_title and visible is not False:
+                        leaving = previous
+                    if visible is not False:
+                        page_title = ""
+                if selected and not leaving:
                     return confirmed()
 
                 def live_point(current):
@@ -1607,9 +1688,20 @@ class AccessibleChats:
                 # these read-only checks their own deadline; a delayed reply
                 # must never result in a second click or action.
                 until = tree.deadline = time.monotonic() + .80
-                check_pane = time.monotonic() + .065 if app == "wechat" else until
+                check_pane = time.monotonic() + .065
                 while not cancelled() and time.monotonic() < until:
                     try:
+                        if page_title or page_window or leaving:
+                            if time.monotonic() < check_pane:
+                                time.sleep(.025)
+                                continue
+                            check_pane = time.monotonic() + .15
+                            if page_window and (xid := page_window()):
+                                return OpenedPage(xid) if not cancelled() else False
+                            if page_title and tree.qq_page_visible(listing, frame, edge, page_title):
+                                return OpenedPage() if not cancelled() else False
+                            if leaving and tree.qq_page_visible(listing, frame, edge, leaving) is not False:
+                                continue
                         if tree.selected(listing, item) and validated(confirm=True):
                             return confirmed()
                         if app == "wechat" and time.monotonic() >= check_pane:

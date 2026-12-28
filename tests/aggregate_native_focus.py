@@ -15,7 +15,7 @@ def fixture():
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("GdkX11", "3.0")
-    from gi.repository import GdkX11, Gtk
+    from gi.repository import Atk, GdkX11, Gtk
 
     window = Gtk.Window(title="Aggregate test")
     window.set_default_size(960, 680)
@@ -24,6 +24,10 @@ def fixture():
     nav = Gtk.Button(label="Conversation")
     nav.set_size_request(240, 100)
     box.put(nav, 0, 40)
+    heading = Gtk.Label(label="普通会话")
+    heading.get_accessible().set_role(Atk.Role.HEADING)
+    box.put(heading, 270, 40)
+    nav.connect("clicked", lambda _: heading.set_text("群助手（3）"))
     search = Gtk.Entry()
     search.set_size_request(240, 32)
     box.put(search, 0, 0)
@@ -70,6 +74,19 @@ def check(app, child):
     target = read_line(child)
     assert target == "editor", (app, target, tree.role(box), [tree.role(p) for p in views])
     print(f"{app} GTK editor received first key after AT-SPI focus in {elapsed:.1f} ms", flush=True)
+    if app == "qq":
+        tree.deadline = time.monotonic() + 2
+        tree.call_limit_ms = 250
+        left, _, width, _ = tree.rect(nav)
+        assert tree.qq_page_visible(nav, frame, left + width, "群助手") is False
+        subprocess.run(["xdotool", "mousemove", "--window", window, "120", "70", "click", "1"],
+                       timeout=3, check=True)
+        while not tree.qq_page_visible(nav, frame, left + width, "群助手"):
+            if time.monotonic() >= tree.deadline:
+                raise AssertionError("The GTK category heading was not visible on AT-SPI")
+            time.sleep(.02)
+        assert not tree.selected(box, nav), "the category test must not depend on row selection"
+        print("QQ category heading verified over AT-SPI without a selected row", flush=True)
 
 
 if __name__ == "__main__":

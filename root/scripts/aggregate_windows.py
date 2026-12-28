@@ -40,6 +40,12 @@ def titlebar_height(app, native_width):
     return max(0, min(value, 96))
 
 
+@dataclass(frozen=True)
+class OpenedPage:
+    """A navigation result without a chat. Zero means the main window's pane."""
+    xid: int = 0
+
+
 @dataclass
 class _Client:
     win: object
@@ -318,6 +324,37 @@ class AggregateWindows:
     def inspect(self):
         with self._session():
             return self._scan()[0]
+
+    def qq_page_window(self, owner, title):
+        """Only an explicit page open may check a newly focused QQ window."""
+        pid, main = owner
+        if not pid or not main:
+            return 0
+        try:
+            with self._session():
+                from Xlib import X, error
+                xid = self._first(self._root, "_NET_ACTIVE_WINDOW")
+                if not xid or xid == main:
+                    return 0
+                front = self._conn.create_resource_object("window", xid)
+                try:
+                    attr = front.get_attributes()
+                    if (attr.override_redirect or attr.map_state != X.IsViewable or front.get_wm_transient_for()
+                            or self._first(front, "_NET_WM_PID") != pid
+                            or self._atom("_NET_WM_STATE_MODAL") in self._prop(front, "_NET_WM_STATE")):
+                        return 0
+                    types = tuple(self._prop(front, "_NET_WM_WINDOW_TYPE"))
+                    classes = {token.strip().casefold() for token in front.get_wm_class() or ()}
+                    role = bytes(self._prop(front, "WM_WINDOW_ROLE")).rstrip(b"\x00")
+                    if (not classes & CLASSES["qq"] or _AUX_ROLE.search(role)
+                            or types and types != (self._atom("_NET_WM_WINDOW_TYPE_NORMAL"),)
+                            or COUNT.sub("", self._title(front)) != title):
+                        return 0
+                    return xid if self._first(self._root, "_NET_ACTIVE_WINDOW") == xid else 0
+                except error.BadWindow:
+                    return 0
+        except RuntimeError:
+            return 0
 
     def navigation_valid(self, app, pid, xid, foreground_xid):
         """Recheck an explicit navigation without a desktop-wide layout scan.

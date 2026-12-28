@@ -76,6 +76,10 @@ class NotificationBridgeStateTests(unittest.TestCase):
             result = handler._send_json.call_args.args[1]
             self.assertEqual(result["read_through"], 1)
             self.assertEqual(bridge.QUEUE.latest_id(), 2)
+            page = {"ok": True, "error": "", "opened_page": True, "aggregate": {}}
+            with mock.patch.object(bridge.AGGREGATE, "command", return_value=page):
+                bridge.NotificationBridgeHandler.do_POST(handler)
+            self.assertNotIn("read_through", handler._send_json.call_args.args[1])
             failed = {"ok": False, "error": "open_failed", "aggregate": {}}
             with mock.patch.object(bridge.AGGREGATE, "command", return_value=failed):
                 bridge.NotificationBridgeHandler.do_POST(handler)

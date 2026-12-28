@@ -11,10 +11,13 @@ from aggregate_delta import RevisionLog
 from aggregate_index import ChatIndex, identity, signature
 from aggregate_paging import collect, fingerprint, locate
 from aggregate_labels import parse_row
-from aggregate_windows import titlebar_height
+from aggregate_windows import OpenedPage, titlebar_height
 
 
 APPS = ("wechat", "qq")
+# Only these navigation entries warrant an additional heading check. A
+# matching contact name alone can never confirm navigation.
+QQ_PAGES = {"群助手", "群聊助手", "群消息助手", "群通知", "好友通知", "新朋友", "消息盒子", "订阅号"}
 LAUNCHERS = {
     "wechat": "/scripts/wechat/wechat-start.sh",
     "qq": "/scripts/qq/qq-launch.sh",
@@ -950,6 +953,11 @@ class AggregateSession:
 
         guard.cancelled = intent.is_set
         guard.focus_input = getattr(intent, "focus_input", False)
+        guard.previous_page = source.opened_page
+        if app == "qq" and not duplicate and item["title"] in QQ_PAGES:
+            guard.page_title = item["title"]
+            if callable(getattr(type(self._windows), "qq_page_window", None)):
+                guard.page_window = lambda: self._windows.qq_page_window(source.identity, item["title"])
         if app == "wechat" and not fixed and not provider and not duplicate:
             # A successful selection can clear mentions or change the snippet.
             # Relax only *after* native selection of the verified same row.
@@ -977,22 +985,40 @@ class AggregateSession:
 
             guard.recover = recover
 
-        ok = False
+        result = False
         try:
             if matches(live) and not intent.is_set():
-                ok = (provider or self._provider).activate(app, pid, key, guard)
+                result = (provider or self._provider).activate(app, pid, key, guard)
         finally:
             live = self._windows.inspect()
-            ok = bool(ok and matches(live) and not intent.is_set())
+            page = result if isinstance(result, OpenedPage) else None
+            if page and page.xid:
+                ok = (live["active"] == "other" and live.get("active_id") == page.xid
+                      and identity(live, app) == source.identity and not live.get("blocking")
+                      and not intent.is_set())
+            else:
+                ok = bool(result and matches(live) and not intent.is_set())
             self._last_layout_key = None
             if ok:
-                source.selected = token
-                source.acknowledge(item)
-                # Keep only the latest confirmed destination. Another navigation
-                # invalidates it even if the user quickly returns to this app.
-                self._destination = None if duplicate or fixed else (
-                    epoch, token, app, source.identity, bound_key, item["title"], provider or self._provider)
-                if navigation_width == self._inset(live) and aligned(live):
+                if page:
+                    # Opening a collection says nothing about the individual
+                    # chats inside it. It is never a verified drop target.
+                    intent.opened_page = True
+                    source.opened_page = "" if page.xid else item["title"]
+                    source.selected = ""
+                    self._destination = None
+                else:
+                    source.opened_page = ""
+                    source.selected = token
+                    source.acknowledge(item)
+                    # Keep only the latest confirmed destination. Another navigation
+                    # invalidates it even if the user quickly returns to this app.
+                    self._destination = None if duplicate or fixed else (
+                        epoch, token, app, source.identity, bound_key, item["title"], provider or self._provider)
+                if page and page.xid:
+                    # An independent page owns focus. Leave its geometry alone.
+                    self._observe(live)
+                elif navigation_width == self._inset(live) and aligned(live):
                     self._last_layout_key = self._layout_key(live, app, source.width)
                     self._observe(live)
                 else:
@@ -1196,6 +1222,8 @@ class AggregateSession:
             else:
                 error = "invalid_request"
             response = {"ok": not error, "aggregate": self._state, "error": error}
+            if not error and getattr(intent, "opened_page", False):
+                response["opened_page"] = True
             first = self._scan_ready if not error and action in ("enter", "refresh") else None
         # Let the first paint include both sources on responsive desktops.
         # Release the session lock first so the reader can publish its result.

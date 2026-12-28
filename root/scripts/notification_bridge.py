@@ -1218,7 +1218,7 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             if result["ok"] and payload.get("action") == "cancel_open" and payload.get("viewer"):
                 self._send_json(200, {"ok": True})
                 return
-            if result["ok"] and payload.get("action") in ("open", "native", "focus"):
+            if result["ok"] and not result.get("opened_page") and payload.get("action") in ("open", "native", "focus"):
                 result["read_through"] = through
             result["aggregate"] = AGGREGATE.for_viewer(
                 result["aggregate"], self.headers.get("X-Selkies-Avatar-Revision"),

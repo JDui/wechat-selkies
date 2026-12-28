@@ -964,17 +964,19 @@
         const recoverable = ["locate_failed", "interrupted", "open_failed", "conversation_gone"].includes(result.error);
         hooks.notice(errors[result.error] || "无法切换模式，请检查服务端版本后重试", !recoverable);
       } else if (["open", "focus", "native", "launch"].includes(command.action)) {
-        if (command.action !== "launch" && result.aggregate.active === destination &&
-            (command.action !== "open" || result.aggregate.active_conversation === command.id)) {
+        const openedPage = command.action === "open" && result.opened_page === true;
+        const arrived = result.aggregate.active === destination && (command.action !== "open" ||
+          openedPage || result.aggregate.active_conversation === command.id);
+        if (arrived && !openedPage && command.action !== "launch") {
           hooks.acknowledge?.(destination, result.read_through);
           if (openingId && !queued && state.active_conversation === openingId && state.active === destination &&
               !state.native && !document.hidden && visible && !dragging && !needPictures && gesture === interaction) {
             record("open", requested);
             hooks.focusInput?.();
           }
-          if (switching && sweepOnArrival && !queued &&
-              state.active_conversation === command.id) sweepChat(destination);
         }
+        if (arrived && switching && sweepOnArrival && !queued &&
+            (openedPage || state.active_conversation === command.id)) sweepChat(destination);
         drawer = false;
         if (command.action === "launch" && state.launching.includes(command.app)) {
           hooks.notice("正在启动" + apps[command.app]);

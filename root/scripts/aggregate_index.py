@@ -45,6 +45,9 @@ class Source:
     interrupted_at: float = 0
     receipts: dict = field(default_factory=dict)
     version: int = 0
+    # A page may leave the previous conversation highlighted in the client.
+    # This is only a hint for the next explicit open, never a selection.
+    opened_page: str = ""
 
     def acknowledge(self, item):
         # Activation was verified against the live client. Keep the native

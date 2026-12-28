@@ -76,6 +76,12 @@ async function run() {
         if (cmd.action === "open") {
           if (lag) await new Promise(resolve => setTimeout(resolve, lag));
           const item = state.conversations.find(row => row.id === cmd.id);
+          if (item.title === "群助手") {
+            state.active = "qq";
+            state.active_conversation = "";
+            state.revision++;
+            return route.fulfill({ json: { ok: true, opened_page: true, aggregate: state } });
+          }
           item.unread = 0;
           state.active = item.app;
           state.active_conversation = item.id;
@@ -228,6 +234,9 @@ async function run() {
     await next.click();
     await page.waitForFunction(() => !window.selkiesAggregate.busy);
     assert(await visible(chat(1) + " .aggregate-unread"));
+    const failure = '#selkies-activity-banner[data-open="1"] .selkies-activity-banner-title';
+    await page.waitForSelector(failure);
+    assert.match(await page.textContent(failure), /未确认切换/);
     rejectOpen = false;
     await next.click();
     await page.waitForSelector(chat(1) + '[aria-pressed="true"]');
@@ -246,6 +255,19 @@ async function run() {
     assert.equal(await page.getAttribute(action("wechat"), "data-unread"), "0");
     assert.deepEqual(commands.map(cmd => cmd.id), ["1", "1", "2", "0"]);
     assert(!/未读/.test(await page.title()));
+
+    // A QQ page can open without selecting a conversation. Preserve the
+    // unread badge, leave the keyboard alone and clear the pending indicator.
+    await sync({ protocol: 2, conversations: [{ ...rows[1], id: "page", title: "群助手", unread: 3 }, ...rows] });
+    await page.click(chat("page"));
+    await page.waitForFunction(() => !window.selkiesAggregate.busy);
+    assert.equal(commands.at(-1).id, "page");
+    assert.equal(await page.getAttribute(chat("page"), "data-opening"), null);
+    assert.equal(await page.getAttribute(chat("page"), "aria-pressed"), "false");
+    assert.equal(await page.textContent(chat("page") + " .aggregate-unread"), "3");
+    assert.notEqual(await page.evaluate(() => document.activeElement.id), "keyboard-input-assist");
+    assert(!await visible(failure));
+    await sync({ conversations: rows, active: "wechat", active_conversation: "0", protocol: 1 });
 
     // A recycled or broken picture must not replace a valid, decoded image.
     // Generate two synthetic data URIs locally, never contact an avatar host.
