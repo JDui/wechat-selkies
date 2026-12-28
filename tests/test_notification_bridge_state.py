@@ -36,6 +36,27 @@ class NotificationBridgeStateTests(unittest.TestCase):
             spec.loader.exec_module(module)
         return module, state_path
 
+    def test_open_acknowledges_only_events_queued_before_verified_navigation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bridge, _ = self.load_bridge(temporary)
+            bridge.QUEUE = bridge.EventQueue(5)
+            handler = mock.Mock(path="/aggregate", headers={"Content-Type": "application/json",
+                                                            "X-Requested-With": "XMLHttpRequest"})
+            handler._read_body.return_value = b'{"action":"open","id":"test"}'
+            bridge.QUEUE.push({"app": "qq", "title": "one"})
+            def activate(_):
+                bridge.QUEUE.push({"app": "qq", "title": "two"})
+                return {"ok": True, "error": "", "aggregate": {}}
+            with mock.patch.object(bridge.AGGREGATE, "command", side_effect=activate):
+                bridge.NotificationBridgeHandler.do_POST(handler)
+            result = handler._send_json.call_args.args[1]
+            self.assertEqual(result["read_through"], 1)
+            self.assertEqual(bridge.QUEUE.latest_id(), 2)
+            failed = {"ok": False, "error": "open_failed", "aggregate": {}}
+            with mock.patch.object(bridge.AGGREGATE, "command", return_value=failed):
+                bridge.NotificationBridgeHandler.do_POST(handler)
+            self.assertNotIn("read_through", handler._send_json.call_args.args[1])
+
     def test_environment_sets_initial_auto_split_default(self):
         with tempfile.TemporaryDirectory() as temporary:
             bridge, _ = self.load_bridge(temporary, auto_split="true")

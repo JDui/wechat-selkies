@@ -3,7 +3,7 @@ services:
   wechat-selkies:
     build:
       context: .
-    image: wechat-selkies:2.12.3
+    image: wechat-selkies:2.12.4
     container_name: wechat-selkies
     init: true
     volumes:
@@ -47,6 +47,8 @@ services:
       - PERSIST_SYSTEM_IDENTITY=true
       - SELKIES_AGGREGATE_BACKFILL=${SELKIES_AGGREGATE_BACKFILL:-true}
       - SELKIES_AGGREGATE_FAST_OPEN=${SELKIES_AGGREGATE_FAST_OPEN:-true}
+      - SELKIES_AGGREGATE_WECHAT_TITLEBAR=${SELKIES_AGGREGATE_WECHAT_TITLEBAR:-34}
+      - SELKIES_AGGREGATE_QQ_TITLEBAR=${SELKIES_AGGREGATE_QQ_TITLEBAR:-32}
       - WECHAT_PROXY_MODE=${WECHAT_PROXY_MODE:-direct}
       - WATCHDOG_RESTART_QQ=true
       - WATCHDOG_AUDIO=true
@@ -134,7 +136,7 @@ services:
   axisnsbox-discovery:
     build:
       context: .
-    image: wechat-selkies:2.12.3
+    image: wechat-selkies:2.12.4
     container_name: axisnsbox-discovery
     init: true
     entrypoint: ["python3", "-u", "/scripts/lan_discovery_service.py"]

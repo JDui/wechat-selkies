@@ -4,7 +4,7 @@
 
 当前维护分支：`AXiVer`。此前的 Intel 版本保存在 `_intel`，更早的备份保存在 `_AMDGPU`。
 
-本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `2.12.3`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
+本分支使用 Mesa `radeonsi` 驱动，提供 H.264、H.265 和 AV1 推流。全帧 H.264、HEVC 与 AV1 共用升级后的 Pixelflux 2.2.3；H.264 支持实时帧率和 Paint-over 热更新。启动时自动选择 AMD 渲染节点并检查 H.264 编码能力；无可用硬件时由启动配置显式锁定 CPU。H.264 运行时初始化失败不会静默切回旧 ABI。AV1 单独检查所选设备和客户端能力，失败时回退 H.264。源码版本及示例镜像标签为 `2.12.4`；硬件编码与客户端硬解的实际表现需在目标设备上验证。部署和编码支持见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
 ## 界面截图
 
@@ -64,7 +64,7 @@
 
 左侧只有一列混排会话，底部保留常用工具。右侧沿用原生客户端的聊天区、输入框和附件。侧栏默认宽 300 px，收起后为 88 px 的头像栏。窄屏使用侧边抽屉。
 
-![2.12.3 聚合侧栏与单行工具区，使用合成数据演示](docs/images/aggregate-2123-mixed.png)
+![2.12.4 会话配色、提醒、右键菜单和底部状态栏，使用合成会话和占位图标演示](docs/images/aggregate-2124-menu.png)
 
 <details>
 <summary>查看妙妙小工具的「桌面｜聚合」开关</summary>
@@ -76,6 +76,9 @@
 - **自动同步**。进入后自动读取两端会话列表的名称、摘要、显示时间和未读标记，按最新消息优先排列。新消息会把对应行移到前面，当前聊天保持选中。时间只显示到日期的行无法精确到分钟。时间未知的排在后面。
 - **自动翻页补读**。只读到一屏时，先尝试在完全遮住的后台窗口里翻页。前台列表须被聚合栏遮住，且连续 3 秒没有操作。核对原页恢复成功后，才把新会话一起加入左栏。点屏外会话时会重新定位，按 Esc、切回聊天区输入或改点其他会话可取消。关闭主动翻页可设置 `SELKIES_AGGREGATE_BACKFILL=false` 并重建容器，原有列表读取和原生入口仍可用。详见[补读与上传通知验证](docs/features/aggregate-backfill.md)。
 - **打开聊天**。点击行或者搜索名称、应用或消息摘要后按回车。用上下键选择、Esc 清空搜索。左下角双箭头优先跳到未静音的未读会话。头像区域无法可靠辨认时用名称首字，右下角标识所属平台。
+- **右键操作**。在会话上右击或按 Shift+F10，可打开会话、复制名称或摘要、进入原生列表、跳到下一条未读或刷新。搜索框支持复制、粘贴、全选和清空。聊天区的右键交给原生客户端。
+- **阅读提醒**。已确认打开的会话会清除本次聚合未读，只有客户端仍显示的旧计数会被暂时忽略。摘要、时间或计数出现新变化时重新判断。其他会话和切换途中新到的通知仍可提醒。静音会话保留自身计数，双箭头跳过它们。
+- **主窗标题栏**。识别到聊天列表后，微信和 QQ 主窗默认分别上移 34 和 32 个远程桌面像素，底部按窗口允许的高度补齐。可在 Compose 环境变量中调整 `SELKIES_AGGREGATE_WECHAT_TITLEBAR` 和 `SELKIES_AGGREGATE_QQ_TITLEBAR`，范围 0–96，设为 0 可关闭。原生列表、登录窗和图片、视频查看器保留标题栏。
 - 搜索框下方的 **微信、QQ** 分别标出当前可读条数。“12 项”表示目前能读取 12 项，仍可能有其他会话。“12/150”表示列表声明 150 项，当前只读到 12 项。若列表滚动时复用同一批控件，来源会提示“部分”。搜索只覆盖当前索引。
 - **找不到会话时，直接点上方的微信或 QQ。** 聚合栏暂时收起，原生窗口铺满画面。可在客户端中搜索、滚动、打开聊天。点左边缘的“返回聚合”即可恢复刚才的搜索、位置和侧栏宽度。收起侧栏时也可点击平台图标。应用未启动时点击会先启动它。
 - 应用有未读提醒但没有可定位的未读行时，双箭头会打开对应的原生列表。若会话位置已被复用，或同名联系人无法区分，程序会拒绝不确定的跳转。处理登录、文件选择和通话弹窗后可点刷新重试。
@@ -87,6 +90,13 @@
 镜像默认启用 Linux AT-SPI 无障碍支持。设 `SELKIES_AGGREGATE_ACCESSIBILITY=false` 后重建容器可关闭新增支持，自动会话同步也将不可用。只在聚合期间扫描会话列表，索引保存在内存中，返回桌面即清空。连接同一桌面的浏览器会共享该列表。未验证真实登录后的覆盖范围。详见[会话覆盖与原生列表兜底](docs/features/aggregate-coverage.md)和[首版性能与兼容性记录](docs/features/aggregate-mode-validation.md)。
 
 ## 近期更新
+
+### 2.12.4
+
+- 聚合栏贴左，聊天区四角使用圆角遮罩，底层为中性灰网格。微信使用绿色，QQ 使用蓝色。切换会话时按目标平台播放玻璃扫光，系统开启减少动态效果时跳过。
+- 可识别的 @ 提醒、红包和群公告在摘要中标红。会话与搜索框提供右键菜单。未读跳转、平台红点和网页标题共同使用已确认的阅读状态。
+- 搜索框补足左侧间距，网速与 RTT 合并成一行。工具栏下方左红点表示传输异常或丢帧，右紫点表示画面卡顿。中线橙色表示鼠标在页面内，彩虹色表示动态节流。
+- 主窗标题栏移出聊天区，保留弹窗操作。Selkies 的光标和热点延伸到本地控件。QQ 头像更新时保留可确认身份的旧图，新图解码成功后再替换。身份无法确认时仍用首字占位。
 
 ### 2.12.3
 
@@ -172,10 +182,10 @@
 
 ### 构建 AMD 镜像
 
-使用 2.12.3 AMD64 离线包时，在包目录执行 `docker load -i wechat-selkies-2.12.3-amd.tar`。如需从源码构建，在仓库目录执行以下命令。
+以下命令在仓库目录中构建当前源码。若已有离线包，可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
 
 ```bash
-docker build -t wechat-selkies:2.12.3 .
+docker build -t wechat-selkies:2.12.4 .
 ```
 
 启动：
@@ -190,7 +200,7 @@ docker run -d \
   -e PASSWORD=1234 \
   --shm-size=1g \
   --restart unless-stopped \
-  wechat-selkies:2.12.3
+  wechat-selkies:2.12.4
 ```
 
 访问：
@@ -213,7 +223,7 @@ docker compose up -d --build
 ```yaml
 services:
   wechat-selkies:
-    image: wechat-selkies:2.12.3
+    image: wechat-selkies:2.12.4
     container_name: wechat-selkies
     init: true
     ports:
@@ -384,7 +394,7 @@ docker run -d \
   -v ./config:/config \
   --entrypoint python3 \
   --restart unless-stopped \
-  wechat-selkies:2.12.3 \
+  wechat-selkies:2.12.4 \
   -u /scripts/lan_discovery_service.py
 ```
 
@@ -447,14 +457,14 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:2.12.3 .
+docker build -t wechat-selkies:2.12.4 .
 ```
 
 构建依赖两个构建参数，普通 `docker build` 已内置默认值，用 BuildKit / buildx 时会自动注入真实平台：
 
 - `TARGETPLATFORM` / `BUILDPLATFORM`：默认 `linux/amd64`。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:2.12.3 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:2.12.4 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 如果构建时 QQ 下载报 `curl: (22) ... error: 403`，说明官方 CDN 拒绝了自动化下载，此时用任意可达地址替代即可（内网镜像、对象存储，或本机临时 HTTP 服务）：
 
@@ -467,13 +477,13 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:2.12.3 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:2.12.4 .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-2.12.3-amd.tar wechat-selkies:2.12.3
+docker save -o wechat-selkies-2.12.4-amd.tar wechat-selkies:2.12.4
 ```
 
 仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及字体安装脚本 `scripts/install_harmony_fonts.py`，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。

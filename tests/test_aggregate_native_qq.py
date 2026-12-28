@@ -93,6 +93,39 @@ class NativeConversationMetadataTests(unittest.TestCase):
                 replace(source, "qq", [{**original, **change}])
                 self.assertNotIn("avatar", list(source.entries())[0])
 
+    def test_verified_qq_preview_change_reuses_only_the_same_unique_mounted_contact(self):
+        source = self.index.sources["qq"]
+        def scan(title="乙", preview="旧", image=None, handle="list"):
+            rows = [row("a", "甲", "09:01", preview=preview), row("b", title, "09:02")]
+            source.replace("qq", {"handle": handle, "status": "ready", "rows": rows,
+                                  "list_rect": atspi.LIST_RECT}, atspi.FRAME_RECT,
+                           {"a": image} if image else {})
+            return source.rows["a"].get("avatar")
+        self.assertEqual(scan(image="first"), "first")
+        self.assertEqual(scan(preview="新"), "first")
+        self.assertEqual(scan(preview="更新", image="second"), "second")
+        self.assertEqual(scan(preview="更新 2"), "second")
+        self.assertIsNone(scan(preview="更新 3", handle="new-list"))
+        self.assertEqual(scan("甲", image="different"), "different")
+        self.assertIsNone(scan("甲", preview="同名且内容改变"))
+
+    def test_read_receipt_expires_on_native_zero_new_count_or_new_preview(self):
+        source = self.index.sources["wechat"]
+        def scan(count, preview="消息"):
+            prefix = f"[{count}条]" if count else ""
+            replace(source, "wechat", [row("slot", "甲", "09:01", preview=prefix + preview)])
+            return self.conversations()[0]["unread"]
+        self.assertEqual(scan(3), 3)
+        source.acknowledge(source.rows["slot"])
+        self.assertEqual(scan(3), 0)
+        self.assertEqual(scan(2), 0)
+        self.assertEqual(scan(3), 3)
+        source.acknowledge(source.rows["slot"])
+        self.assertEqual(scan(1, "另一条消息"), 1)
+        source.acknowledge(source.rows["slot"])
+        self.assertEqual(scan(0, "另一条消息"), 0)
+        self.assertEqual(scan(1, "另一条消息"), 1)
+
 
 class NestedQQTree(atspi.FakeTree):
     def __init__(self, *, left):

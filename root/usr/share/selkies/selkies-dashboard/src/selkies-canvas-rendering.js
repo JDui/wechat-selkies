@@ -66,11 +66,74 @@
     };
   }
 
+  // The stream input owns the cursor image, scale and hotspot. Mirror only
+  // its appearance outside the input element. Never send local moves to X11.
+  function followPointer(input) {
+    const host = document.documentElement;
+    const canvas = input.cursorDiv;
+    let local = false, cursor = "";
+
+    function release() {
+      if (!local) return;
+      local = false;
+      cursor = "";
+      host.removeAttribute("data-selkies-pointer");
+      host.style.removeProperty("--selkies-page-cursor");
+      canvas.removeAttribute("data-selkies-pointer");
+    }
+
+    function move(event) {
+      if (event.pointerType !== "mouse" || document.pointerLockElement || input._trackpadMode ||
+          !input.inputAttached || input.buttonMask || input.element.contains(event.target)) {
+        release();
+        return;
+      }
+      const browser = input.use_browser_cursors;
+      const shape = browser ? input.element.style.cursor : "none";
+      if (browser ? !shape.startsWith("url(") : !input._cursorImageBitmap) {
+        release();
+        return;
+      }
+      if (!local || cursor !== shape) {
+        local = true;
+        cursor = shape;
+        host.style.setProperty("--selkies-page-cursor", shape);
+        host.setAttribute("data-selkies-pointer", "local");
+        canvas.toggleAttribute("data-selkies-pointer", !browser);
+      }
+      if (!browser) {
+        // Outside clicks normally hide this canvas. Keep its own bitmap
+        // and fractional CSS hotspot, including at non-integer display DPI.
+        // Async bitmap or scale changes use these same display coordinates.
+        // No remote x/y, buttons or input messages are modified.
+        input._latestMouseX = event.clientX;
+        input._latestMouseY = event.clientY;
+        const hotspot = input.cursorHotspot;
+        canvas.style.transform = "translate(" + (event.clientX - hotspot.x) + "px, " +
+          (event.clientY - hotspot.y) + "px)";
+      }
+    }
+
+    const controller = new AbortController();
+    const options = { capture: true, passive: true, signal: controller.signal };
+    for (const type of ["pointerover", "pointermove", "pointerdown"]) window.addEventListener(type, move, options);
+    // Do not clear the cursor on blur or pointerleave of a child control.
+    host.addEventListener("pointerleave", release, { signal: controller.signal });
+    window.addEventListener("blur", release, { signal: controller.signal });
+    document.addEventListener("visibilitychange", release, options);
+    document.addEventListener("pointerlockchange", release, options);
+    return function () {
+      controller.abort();
+      release();
+    };
+  }
+
   var api = Object.freeze({
     samplingMode: samplingMode,
     applySampling: applySampling,
     snapOffset: snapOffset,
-    alignOffsets: alignOffsets
+    alignOffsets: alignOffsets,
+    followPointer: followPointer
   });
   if (root) root.selkiesCanvasRendering = api;
   if (typeof module === "object" && module.exports) module.exports = api;

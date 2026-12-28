@@ -1,5 +1,6 @@
 """Reversible single-window WeChat/QQ mode for the Openbox desktop."""
 
+import os
 import re
 import threading
 import time
@@ -19,12 +20,24 @@ MAIN_TITLES = {
 _BADGE = r"[\[(（【]\s*\d+\s*[+＋]?\s*[\])）】]"
 COUNT = re.compile(rf"^{_BADGE}\s*|\s*{_BADGE}$")
 _AUX_ROLE = re.compile(
-    rb"(?:^|[\s_-])(?:pop[ _-]?up|dialog|bubble|preview|notification|tooltip|devtools|splash)"
+    rb"(?:^|[\s_-])(?:pop[ _-]?up|dialog|bubble|preview|viewer|image|video|media|notification|tooltip|devtools|splash)"
     rb"(?:$|[\s_-])", re.I)
 MAXIMIZED = ("_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT")
 FULLSCREEN = "_NET_WM_STATE_FULLSCREEN"
 MOTIF = "_MOTIF_WM_HINTS"
 HIDDEN = "_NET_WM_STATE_HIDDEN"
+
+
+def titlebar_height(app, native_width):
+    """Only crop a main chat with a known navigation pane, never native view."""
+    if not native_width or app not in APPS:
+        return 0
+    default = 34 if app == "wechat" else 32
+    try:
+        value = int(os.environ.get(f"SELKIES_AGGREGATE_{app.upper()}_TITLEBAR", default))
+    except ValueError:
+        return default
+    return max(0, min(value, 96))
 
 
 @dataclass
@@ -128,11 +141,10 @@ class AggregateWindows:
                 return None
             # Electron auxiliary windows can also use the app's exact main
             # title and NORMAL type. Never promote a popup just by its size.
-            if app == "qq":
-                role = self._prop(win, "WM_WINDOW_ROLE")
-                if (win.get_attributes().override_redirect or
-                        (role and _AUX_ROLE.search(bytes(role).rstrip(b"\x00")))):
-                    return None
+            role = self._prop(win, "WM_WINDOW_ROLE")
+            if (win.get_attributes().override_redirect or
+                    (role and _AUX_ROLE.search(bytes(role).rstrip(b"\x00")))):
+                return None
         hints = win.get_wm_normal_hints()
         fixed = ()
         if hints and hints["flags"] & Xutil.PMinSize and hints["flags"] & Xutil.PMaxSize:
@@ -272,7 +284,7 @@ class AggregateWindows:
             "xids": {app: client.key[1] for app, client in windows.items()},
             "frames": frames, "hidden": hidden, "covered": covered,
             "fixed": {app for app, client in windows.items() if client.fixed},
-            "overlay": overlay, "blocking": blocking, "origin": area[0],
+            "overlay": overlay, "blocking": blocking, "origin": area[0], "top": area[1],
             "inset_limit": inset_limit,
             "active_id": active,
             "width": area[2], "height": area[3],
@@ -357,10 +369,10 @@ class AggregateWindows:
         # StaticGravity uses client coordinates, even on reparenting WMs.
         self._send(win, "_NET_MOVERESIZE_WINDOW", X.StaticGravity | (15 << 8) | (2 << 12), *rect)
 
-    def _fit_width(self, client, saved, desktop_width=0, requested=0):
-        """Allow a screen-wide resizable client to extend under a folded rail."""
+    def _fit_size(self, client, saved, desktop=(0, 0), requested=(0, 0)):
+        """Allow a screen-sized client to extend under the rail and above the desktop."""
         from Xlib import X, Xutil
-        if not saved.size_hint and (client.fixed or requested <= desktop_width):
+        if not saved.size_hint and (client.fixed or all(r <= d for r, d in zip(requested, desktop))):
             return
         win = client.win
         atom = self._atom("WM_NORMAL_HINTS")
@@ -375,12 +387,15 @@ class AggregateWindows:
             if current == applied:
                 original = before
             saved.size_hint = ()
-        desired = original
-        # ICCCM XSizeHints word 7 is max_width. Do not relax a fixed-size
-        # login window, or a maximum smaller than the screen itself.
-        if (not client.fixed and original[0] & Xutil.PMaxSize
-                and desktop_width <= original[7] < requested):
-            desired = (*original[:7], requested, *original[8:])
+        # ICCCM XSizeHints words 7 and 8 are max_width and max_height.
+        # Preserve the application's own more restrictive limits.
+        desired = list(original)
+        if not client.fixed and original[0] & Xutil.PMaxSize:
+            for index, (size, wanted) in enumerate(zip(desktop, requested), 7):
+                if size <= original[index] < wanted:
+                    desired[index] = wanted
+        desired = tuple(desired)
+        if desired != original:
             saved.size_hint = original, desired
         if desired != current:
             win.change_property(atom, prop.property_type, 32, desired)
@@ -445,7 +460,7 @@ class AggregateWindows:
             self._saved[client.key] = _Original(self._geometry(client.win), client.states)
         return self._saved[client.key]
 
-    def _keep_behind(self, target, original, current, live, area, edge):
+    def _keep_behind(self, target, original, current, live, area, expected):
         """Leave an already mapped second main window usable by AT-SPI.
 
         Electron may stop updating virtual rows when iconified. Never map or
@@ -464,7 +479,7 @@ class AggregateWindows:
             # Restrict positioning to the on-screen part of the requested
             # native client. The left edge can be negative in avatar mode.
             x, y, width, height = area
-            left = max(x, edge)
+            left = max(x, expected[0])
             width -= left - x
             bounds = (left, y, width, height)
             fits = (not front.fixed and not back.fixed and width >= back.min_width
@@ -473,7 +488,6 @@ class AggregateWindows:
             # No reason to resize a client just to change its parking margin.
             # Only trust coverage at the final foreground geometry: Openbox
             # may still be handling a request that will make it narrower.
-            expected = (edge, y, x + area[2] - edge, height)
             if (fits and name in current["covered"] and current["frames"][target] == expected
                     and not any(self._atom(state) in back.states for state in (*MAXIMIZED, FULLSCREEN))):
                 # Even the first enter can find two already-overlapping
@@ -491,7 +505,7 @@ class AggregateWindows:
                 dx, dy = min(12, (width - back.min_width) // 2), min(12, (height - back.min_height) // 2)
                 rect = (left + dx, y + dy, width - 2 * dx, height - 2 * dy)
                 self._remove_frame(back, saved)
-                self._fit_width(back, saved)
+                self._fit_size(back, saved)
                 if self._first(self._root, "_NET_ACTIVE_WINDOW") != front.win.id:
                     return self._scan()[0]
                 if name not in current["covered"]:
@@ -555,9 +569,16 @@ class AggregateWindows:
                     # Native QR/login windows cannot be stretched.
                     fw, fh = client.fixed
                     x, y, w, h = x + max(0, (w - fw) // 2), y + max(0, (h - fh) // 2), fw, fh
+                    # QQ sometimes locks the size even after login. A verified
+                    # session list distinguishes that case from the QR window.
+                    trim = titlebar_height(target, native_width) if target == "qq" else 0
+                    if trim:
+                        y = area[1] - trim
                 else:
+                    trim = titlebar_height(target, covered)
+                    y, h = y - trim, h + trim
                     self._remove_frame(client, self._saved[client.key])
-                    self._fit_width(client, self._saved[client.key], area[2], w)
+                    self._fit_size(client, self._saved[client.key], area[2:], (w, h))
                 # Preparing an initially maximized/decorated window can
                 # change its geometry, so compare after saving and unframing.
                 rect = (x, y, max(1, w), max(1, h))
@@ -575,15 +596,15 @@ class AggregateWindows:
                 if focus and (hidden or active != win.id):
                     self._activate(win)
             self._conn.sync()
-            if x < area[0] and covered and (reposition or target in result["hidden"]):
-                # Openbox sometimes clamps X to zero when a wider size and
+            if (x < area[0] or y < area[1]) and (reposition or target in result["hidden"]):
+                # Openbox sometimes clamps the origin when a larger size and
                 # negative origin arrive together. Wait for the size first,
                 # then issue a position-only request on the managed client.
                 win = windows[target].win
-                self._wait(lambda: self._geometry(win)[2] == w)
-                if self._geometry(win)[0] != x:
+                self._wait(lambda: self._geometry(win)[2:] == (w, h))
+                if self._geometry(win)[:2] != (x, y):
                     win.configure(x=x, y=y)
-                    self._wait(lambda: self._geometry(win)[0] == x)
+                    self._wait(lambda: self._geometry(win)[:2] == (x, y))
             current, live, _, _, _ = self._scan()
             # A client can finish its map after the first activation request.
             # Retry only a confirmed, still-live target on an unfocused desktop.
@@ -596,7 +617,7 @@ class AggregateWindows:
                 self._activate(win)
                 current, live, _, _, _ = self._scan()
             if keep_mapped:
-                return self._keep_behind(target, windows, current, live, area, x)
+                return self._keep_behind(target, windows, current, live, area, rect)
             return current
 
     def _restore_client(self, client):
@@ -608,7 +629,7 @@ class AggregateWindows:
         self._normal(client)
         # Restoring hints can move a window even if its rectangle matches now.
         reposition = bool(saved.decorations or saved.size_hint) or self._geometry(win) != saved.rect
-        self._fit_width(client, saved)
+        self._fit_size(client, saved)
         self._restore_frame(win, saved)
         if reposition:
             self._move(win, saved.rect)

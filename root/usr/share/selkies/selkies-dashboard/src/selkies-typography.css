@@ -40,3 +40,12 @@ pre,
 samp {
   font-family: var(--axi-font-mono);
 }
+
+/* The player uses either the server canvas or a CSS cursor with a hotspot.
+   Keep the remote input's own inline cursor and the local controls in sync. */
+html[data-selkies-pointer="local"],
+html[data-selkies-pointer="local"] body,
+html[data-selkies-pointer="local"] body * {
+  cursor: var(--selkies-page-cursor, auto) !important;
+}
+canvas[data-selkies-pointer] { display: block !important; }

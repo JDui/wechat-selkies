@@ -34,6 +34,7 @@ function harness(names) {
     sessionCheckInFlight: false, lastSessionCheckAt: 0,
     activeUnreadClearRequest: null, activeUnreadClearLastAt: 0,
     wechatUnread: true, qqUnread: false, pendingUnreadClearApp: "",
+    pendingAlerts: { wechat: 1, qq: 0 },
     WS_SESSION_ID: "", WS_SESSION_EPOCH: 0,
     Promise, encodeURIComponent,
     AbortSignal: { timeout(ms) {
@@ -81,6 +82,30 @@ function harness(names) {
   vm.createContext(context);
   vm.runInContext(names.map(functionSource).join("\n"), context);
   return { context, requests, intervals, listeners };
+}
+
+// A delayed pull and a new message during navigation must work in either order.
+{
+  const { context } = harness(["setUnreadState", "syncUnreadDockState", "getUnreadTitleText"]);
+  context.pendingAlerts = { qq: 0, wechat: 0 };
+  context.readThrough = { qq: 0, wechat: 0 };
+  context.BASE_BRAND_TITLE = "App";
+  const badges = new Set(["wechat"]);
+  context.document.getElementById = () => null;
+  context.window.selkiesAggregate = { hasUnread: app => badges.has(app), setUnread() {} };
+  context.setUnreadState("qq", true, 4);
+  assert.equal(context.getUnreadTitleText(), "【未读*微信与QQ】App");
+  context.setUnreadState("qq", false, 6);
+  context.setUnreadState("qq", true, 5);
+  assert.equal(context.getUnreadTitleText(), "【未读*微信】App");
+  context.setUnreadState("wechat", false, 6);
+  assert.equal(context.wechatUnread, true, "another conversation still needs attention");
+  context.setUnreadState("qq", true, 8);
+  context.setUnreadState("qq", false, 7);
+  assert.equal(context.qqUnread, true, "an older click cannot acknowledge the new arrival");
+  badges.clear();
+  context.setUnreadState("qq", false, 8);
+  assert.equal(context.getUnreadTitleText(), "App");
 }
 
 async function checkPoller(names, start, trigger) {

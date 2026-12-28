@@ -11,6 +11,8 @@
     enter: "M10 8V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3 M3 9a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v11H3Z M7 8v12",
     mail: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M3 7l8 6a1.7 1.7 0 0 0 2 0l8-6",
     next: "m5 6 7 7 7-7M5 12l7 7 7-7",
+    copy: "M9 9h12v12H9ZM5 15H3V3h12v2",
+    chat: "M3 4h18v13H9l-6 4ZM7 9h10M7 13h6",
     settings: "M9 4l.8-2h4.4l.8 2 1.8 1 2.3-.3 2.1 3.7-1.4 1.9v3.4l1.4 1.9-2.1 3.7-2.3-.3-1.8 1-.8 2H9.8L9 20l-1.8-1-2.3.3-2.1-3.7 1.4-1.9v-3.4L2.8 8.4l2.1-3.7 2.3.3Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
     fold: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM9 3v18m7-12-3 3 3 3",
     expand: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM9 3v18m4-12 3 3-3 3"
@@ -41,12 +43,14 @@
     '" title="' + label + '">' + content + '</button>';
 
   let hooks, shell, rail, backdrop, modeButton, search, list, empty, scroll, stack, body, resume, edgePlate;
+  let frame, sweep, menu, menuTarget;
   let state = { enabled: false, active: "other", available: [], launching: [], revision: -1 };
   let visible = false, drawer = false, busy = false, queued = null;
   let navigation = null, openingId = "", pendingAction = "";
   let needPictures = false;
   let railGeometry = "", listRevision = -1, observedSurface, resizeObserver;
   let unread = { wechat: false, qq: false };
+  let indexedUnread = new Set();
   let returnPosition = null;
   const rows = new Map();
   let renderedOrder = [];
@@ -58,10 +62,10 @@
 
   // Animate the local presentation only. Never sample the stream, resize
   // the remote client per frame, or defer an input until an effect finishes.
-  function glide(node, frames, duration) {
+  function glide(node, frames, duration, easing = ease) {
     if (typeof node?.animate !== "function" || document.hidden || reduceMotion?.matches) return;
     moving.get(node)?.cancel();
-    const motion = node.animate(frames, { duration, easing: ease });
+    const motion = node.animate(frames, { duration, easing });
     moving.set(node, motion);
     motion.onfinish = motion.oncancel = () => {
       if (moving.get(node) === motion) moving.delete(node);
@@ -73,6 +77,17 @@
     moving.clear();
   }
   reduceMotion?.addEventListener?.("change", endMotion);
+
+  function sweepChat(app) {
+    if (!app || frame.hidden) return;
+    sweep.dataset.app = app;
+    glide(sweep, [
+      { opacity: 0, transform: "translateX(-67%)" },
+      { opacity: .97, transform: "translateX(-32%)", offset: .38 },
+      { opacity: .78, transform: "translateX(-17%)", offset: .62 },
+      { opacity: 0, transform: "translateX(45%)" }
+    ], 420, "cubic-bezier(.33,.08,.28,1)");
+  }
 
   // The rail itself is always the confirmed width. In particular, the
   // browser's drop target and the mask over native lists never interpolate.
@@ -86,8 +101,8 @@
     const delta = next.width - previous.box.width;
     if (!folded) {
       glide(stack, [
-        { clipPath: "inset(0 " + Math.max(0, delta) + "px 0 0 round 21px)" },
-        { clipPath: "inset(0 0px 0 0 round 21px)" }
+        { clipPath: "inset(0 " + Math.max(0, delta) + "px 0 0 round 0 21px 21px 0)" },
+        { clipPath: "inset(0 0px 0 0 round 0 21px 21px 0)" }
       ], 208);
     } else if (delta < 0) {
       // Only a solid, noninteractive backing trails the closing edge. No
@@ -96,8 +111,8 @@
       Object.assign(edgePlate.style, { top: box.top + "px", left: box.left + "px",
         width: box.width + "px", height: box.height + "px" });
       glide(edgePlate, [
-        { opacity: 1, clipPath: "inset(0 0px 0 0 round 21px)" },
-        { opacity: 0, clipPath: "inset(0 " + (-delta) + "px 0 0 round 26px)" }
+        { opacity: 1, clipPath: "inset(0 0px 0 0 round 0 21px 21px 0)" },
+        { opacity: 0, clipPath: "inset(0 " + (-delta) + "px 0 0 round 0 26px 26px 0)" }
       ], 182);
     }
     // Keep avatars in place relative to the scrolling content, even if the
@@ -120,16 +135,18 @@
     const image = event.target;
     if (image.tagName !== "IMG" || !image.matches(".aggregate-platform, .aggregate-sources img")) return;
     const src = image.getAttribute("src");
-    if (!/^(wechat|qq)-icon\.png$/.test(src)) return;
+    const match = /^(?:wechat|qq)-icon\.png(?:\?retry=([123]))?$/.exec(src);
+    if (!match) return;
     image.dataset.unavailable = "1";
-    if (iconRetries.has(src)) return;
+    const attempt = Number(match[1] || 0);
+    if (attempt >= 3 || iconRetries.has(src)) return;
     const timer = window.setTimeout(() => {
       iconRetries.delete(src);
       if (!state.enabled || document.hidden) return;
       for (const icon of rail.querySelectorAll('img[data-unavailable="1"]')) {
-        if (icon.getAttribute("src") === src) icon.src = src + "?retry=1";
+        if (icon.getAttribute("src") === src) icon.src = src.split("?")[0] + "?retry=" + (attempt + 1);
       }
-    }, 800);
+    }, [800, 2200, 6000][attempt]);
     iconRetries.set(src, timer);
   }
 
@@ -140,7 +157,7 @@
     for (const icon of rail.querySelectorAll('img[data-unavailable="1"]')) {
       if (!icon.complete) continue;
       delete icon.dataset.unavailable;
-      const src = icon.getAttribute("src")?.replace(/\?retry=1$/, "");
+      const src = icon.getAttribute("src")?.replace(/\?retry=[123]$/, "");
       if (!icon.naturalWidth && /^(wechat|qq)-icon\.png$/.test(src)) icon.src = src;
     }
   }
@@ -162,17 +179,64 @@
       '<span class="aggregate-line"><span class="aggregate-preview" dir="auto"></span>' +
       '<span class="aggregate-muted" hidden>免打扰</span></span></span>' +
       '<span class="aggregate-unread" hidden></span>';
-    const portrait = node.querySelector(".aggregate-portrait");
-    const initial = node.querySelector(".aggregate-initial");
-    const showPortrait = () => {
-      // Ignore a late failure from a previous src while the new one loads.
-      if (!portrait.complete) return;
-      initial.hidden = portrait.naturalWidth > 0 && portrait.naturalHeight > 0;
-      portrait.hidden = !initial.hidden;
-    };
-    portrait.addEventListener("load", showPortrait);
-    portrait.addEventListener("error", showPortrait);
     return node;
+  }
+
+  // Keep one decoded image on screen until the replacement is usable. A
+  // failed or out-of-order decode cannot erase a more recent portrait.
+  const pendingPortraits = new WeakMap();
+  function updatePortrait(node, item, last, fallback) {
+    const portrait = node.querySelector(".aggregate-portrait");
+    const same = last && last.id === item.id && last.app === item.app && last.title === item.title;
+    const src = item.avatar;
+    if (!same || src === null || (src === undefined &&
+        (item.preview !== last.preview || item.time !== last.time))) {
+      pendingPortraits.delete(node);
+      portrait.removeAttribute("src");
+      portrait.hidden = true;
+      fallback.hidden = false;
+    }
+    if (src === undefined || src === null) return;
+    if (pendingPortraits.get(node)?.src === src) return;
+    pendingPortraits.delete(node);
+    if (portrait.getAttribute("src") === src || typeof src !== "string" ||
+        !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/i.test(src)) return;
+    const next = new Image();
+    next.alt = "";
+    next.draggable = false;
+    next.className = "aggregate-portrait";
+    pendingPortraits.set(node, next);
+    next.onload = next.onerror = () => {
+      if (pendingPortraits.get(node) !== next) return;
+      pendingPortraits.delete(node);
+      next.onload = next.onerror = null;
+      if (next.naturalWidth && next.naturalHeight) {
+        fallback.hidden = true;
+        portrait.replaceWith(next);
+      }
+    };
+    next.src = src;
+  }
+
+  // Highlight client markers and explicit actions, not arbitrary mentions
+  // of a name or words like 红包 in ordinary message text.
+  const important = new RegExp([
+    /[\[【](?:有人\s*)?[@＠]\s*了?\s*(?:我|你|所有人|全体成员)[\]】]/,
+    /有人\s*[@＠]\s*了?\s*[我你]|[@＠](?:所有人|全体成员)/,
+    /[\[【](?:(?:微信|QQ|群|专属|拼手气|口令)?红包|(?:有新|新)?群公告|有新公告)[\]】]/,
+    /(?:(?:有人发|发来|发送)了?|发了)(?:一个|个|一份)?(?:微信|QQ|专属|拼手气|口令)?红包/,
+    /(?:发布|更新)了?(?:一条)?(?:新的?)?群公告|有新的?群公告/
+  ].map(pattern => pattern.source).join("|"), "gi");
+  function renderPreview(node, text) {
+    node.replaceChildren();
+    let offset = 0;
+    for (const match of text.matchAll(important)) {
+      const mark = document.createElement("strong");
+      mark.textContent = match[0];
+      node.append(text.slice(offset, match.index), mark);
+      offset = match.index + match[0].length;
+    }
+    node.append(text.slice(offset));
   }
 
   function updateRow(node, item, last) {
@@ -193,32 +257,10 @@
     node.querySelector(".aggregate-avatar").dataset.tone = initial.codePointAt(0) % 6;
     const icon = node.querySelector(".aggregate-platform");
     if (!last || item.app !== last.app) icon.src = item.app + "-icon.png";
-    // An off-screen catalog entry can omit a previously loaded portrait.
-    // Keep it only for this very same server-issued identity. An explicit
-    // null, a changed fingerprint or an invalid image restores the initial.
-    const portrait = node.querySelector(".aggregate-portrait");
-    const keep = item.supplemental && item.avatar === undefined && last?.id === item.id &&
-      last.app === item.app && last.title === item.title && last.preview === item.preview && last.time === item.time;
-    // Never send private row data to a remote avatar URL.
-    if (!keep && (!last || last.avatar !== item.avatar || last.supplemental !== item.supplemental ||
-                  last.app !== item.app || last.title !== item.title || item.avatar === undefined)) {
-      const src = typeof item.avatar === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/i.test(item.avatar)
-        ? item.avatar : null;
-      if (portrait.getAttribute("src") !== src) {
-        // The browser can keep displaying the previous *verified* pixels
-        // during a repaint of the very same row. Clear on identity changes.
-        if (!src || !last || last.app !== item.app || last.title !== item.title ||
-            last.id !== item.id || last.preview !== item.preview || last.time !== item.time) {
-          portrait.hidden = true;
-          fallback.hidden = false;
-        }
-        if (src) portrait.src = src;
-        else portrait.removeAttribute("src");
-      }
-    }
+    updatePortrait(node, item, last, fallback);
     node.querySelector(".aggregate-chat-title").textContent = item.title;
     node.querySelector(".aggregate-time").textContent = item.time || "";
-    node.querySelector(".aggregate-preview").textContent = item.preview || "";
+    if (!last || item.preview !== last.preview) renderPreview(node.querySelector(".aggregate-preview"), item.preview || "");
     node.querySelector(".aggregate-muted").hidden = !muted || count > 0;
     const badge = node.querySelector(".aggregate-unread");
     badge.hidden = !count;
@@ -419,6 +461,18 @@
     backdrop.hidden = !drawer;
     rail.style.setProperty("--rail-width", overlay ? "min(300px, 100vw - 36px)" : reserved + "px");
     rail.style.setProperty("--rail-left", (edge ? 0 : Math.max(0, rect?.left || 0)) + "px");
+    // This is a visual cutout only. Neither the canvas nor Selkies' input
+    // overlay is transformed. Never cover a viewer, dialog or sign-in page.
+    frame.hidden = !Object.hasOwn(apps, state.active) || !sourceHasChats(state.active);
+    if (!frame.hidden) {
+      const offset = edge ? 0 : reserved;
+      Object.assign(frame.style, {
+        left: ((rect?.left || 0) + offset) + "px",
+        top: (rect?.top || 0) + "px",
+        width: Math.max(0, width - offset) + "px",
+        height: (rect?.height || window.innerHeight) + "px"
+      });
+    }
     const fold = rail.querySelector('[data-aggregate-action="fold"]');
     const expand = rail.querySelector('[data-aggregate-action="expand"]');
     const focused = document.activeElement;
@@ -438,11 +492,19 @@
     }
   }
 
+  function sourceHasChats(app) {
+    return state.coverage?.[app]?.read > 0 || (state.conversations || []).some(item => item.app === app);
+  }
+
   function nextUnread() {
     const entries = state.conversations || [];
     const active = entries.findIndex(item => item.id === state.active_conversation);
-    const unreadRow = (item, i) => i !== active && item.unread > 0 && !item.muted;
-    return entries.find((item, i) => i > active && unreadRow(item, i)) || entries.find(unreadRow);
+    // If the only unread is the selected row (e.g. an unfocused tab),
+    // allow explicit activation to acknowledge it instead of looping.
+    for (let step = 1; step <= entries.length; step++) {
+      const item = entries[(active + step) % entries.length];
+      if (item.unread > 0 && !item.muted) return item;
+    }
   }
 
   function render() {
@@ -463,7 +525,10 @@
     rail.hidden = !(visible && enabled);
     rail.setAttribute("aria-busy", String(busy));
     const native = enabled && Object.hasOwn(apps, state.native) ? state.native : "";
-    if (native || rail.hidden) backdrop.hidden = true;
+    if (native || rail.hidden) {
+      frame.hidden = backdrop.hidden = true;
+      closeMenu();
+    }
     if (native && !rail.dataset.native) {
       // Do not turn a temporary native visit into a folded-rail preference.
       // Preserve the local drawer and filter even across background pulls.
@@ -486,6 +551,7 @@
     stack.hidden = false;
     positionRail();
     renderChats();
+    if (menuTarget && !menuTarget.isConnected) closeMenu();
     Object.keys(apps).forEach(renderSource);
     if (returnPosition && (!enabled || visible)) {
       if (enabled) {
@@ -531,7 +597,12 @@
     const missing = state.launching.filter(app => next.enabled && !next.available.includes(app) &&
       !(next.launching || []).includes(app));
     state = { ...next, launching: next.launching || [] };
+    const alerts = new Set((state.conversations || []).filter(item => item.unread > 0 && !item.muted)
+      .map(item => item.app));
+    const alertsChanged = changed || Object.keys(apps).some(app => alerts.has(app) !== indexedUnread.has(app));
+    indexedUnread = alerts;
     render();
+    if (alertsChanged) hooks?.unreadChanged?.();
     if (changed && next.enabled) restorePlatformIcons();
     if (changed && wasReady && visible) {
       endMotion();
@@ -577,9 +648,14 @@
     hooks.before();
     render();
     const pending = command.action === "open" && rows.get(command.id);
+    const destination = pending?.item?.app || command.app;
+    const switching = pending && command.id !== state.active_conversation;
     if (pending) pending.node.dataset.opening = "1";
     const locating = pending && (pending.item.supplemental ||
       state.coverage?.[pending.item.app]?.backfill === "running");
+    // Off-screen searches may take seconds. Give those exactly one sweep
+    // on verified arrival, and start fast transitions with the dispatch.
+    if (switching && !locating) sweepChat(destination);
     if (locating) {
       navigation = { id: command.id, cancelled: false };
       pending.node.setAttribute("aria-busy", "true");
@@ -599,7 +675,13 @@
       if (!response.ok || !result.ok || !result.aggregate) {
         const recoverable = result.error === "locate_failed" || result.error === "interrupted";
         hooks.notice(errors[result.error] || "无法切换模式，请检查服务端版本后重试", !recoverable);
-      } else if (command.action === "open" || command.action === "focus" || command.action === "launch") {
+      } else if (["open", "focus", "native", "launch"].includes(command.action)) {
+        if (command.action !== "launch" && result.aggregate.active === destination &&
+            (command.action !== "open" || result.aggregate.active_conversation === command.id)) {
+          hooks.acknowledge?.(destination, result.read_through);
+          if (switching && locating && !queued &&
+              state.active_conversation === command.id) sweepChat(destination);
+        }
         drawer = false;
         if (command.action === "launch" && state.launching.includes(command.app)) {
           hooks.notice("正在启动" + apps[command.app]);
@@ -660,6 +742,137 @@
     drawer = false;
     render();
     rail.querySelector('[data-aggregate-action="expand"]').focus({ preventScroll: true });
+  }
+
+  function closeMenu(restore = false) {
+    if (!menuTarget) return;
+    const target = menuTarget;
+    menuTarget = null;
+    target.removeAttribute("data-menu");
+    menu.hidden = true;
+    menu.replaceChildren();
+    if (restore && target.isConnected) target.focus({ preventScroll: true });
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      hooks.notice("已复制");
+    } catch {
+      hooks.notice("浏览器未允许写入剪贴板", true);
+    }
+  }
+
+  function showMenu(event, keyboard = false) {
+    if (!visible || !state.enabled || event.isComposing) return;
+    const target = event.target;
+    // Selkies already sends the physical button to X11. Suppress the
+    // browser menu there without issuing another click or covering the
+    // client's own menu. Preserve native editing in other form controls.
+    if (target.closest("#overlayInput,#videoCanvas,#stream,#video,.video-container,#keyboard-input-assist")) {
+      if (!keyboard) event.preventDefault();
+      closeMenu();
+      return;
+    }
+    if (target !== search && target.closest('input,textarea,select,[contenteditable="true"]')) return;
+    if (target.closest(".sidebar.is-open")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (menu.contains(target)) return;
+    closeMenu();
+    const row = target.closest(".aggregate-chat");
+    const item = rows.get(row?.dataset.conversation)?.item;
+    menuTarget = row || target.closest("button,a,input") || rail;
+    menuTarget.dataset.menu = "1";
+    const add = (icon, title, action, disabled = false) => {
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.tabIndex = -1;
+      choice.setAttribute("role", "menuitem");
+      choice.disabled = disabled;
+      choice.innerHTML = svg(icon);
+      choice.append(title);
+      choice.onclick = () => {
+        closeMenu(true);
+        action();
+      };
+      menu.appendChild(choice);
+    };
+    const run = name => rail.querySelector('[data-aggregate-action="' + name + '"]').click();
+    if (target === search) {
+      const start = search.selectionStart, end = search.selectionEnd;
+      add("copy", "复制", () => copyText(search.value.slice(start, end)), start === end);
+      add("enter", "粘贴", async () => {
+        try {
+          const text = await window.__selkiesWithClientClipboardRead(() => navigator.clipboard.readText());
+          if (document.activeElement !== search) return;
+          search.setRangeText(text, start, end, "end");
+          search.dispatchEvent(new Event("input"));
+        } catch {
+          hooks.notice("浏览器未允许读取剪贴板", true);
+        }
+      });
+      add("search", "全选", () => search.select(), !search.value);
+      add("refresh", "清空搜索", () => {
+        search.value = "";
+        search.dispatchEvent(new Event("input"));
+      }, !search.value);
+    } else if (state.native) {
+      add("fold", "返回聚合", () => run("resume"));
+    } else {
+      if (item) {
+        add("chat", item.unread ? "打开并阅读" : "打开会话", () => send({ action: "open", id: item.id }));
+        add("copy", "复制会话名称", () => copyText(item.title));
+        add("copy", "复制消息摘要", () => copyText(item.preview), !item.preview);
+        add("enter", "打开" + apps[item.app] + "原生列表", () => select(item.app, false));
+        menu.appendChild(document.createElement("hr"));
+      }
+      add("next", "下一条未读", () => run("next"), !unread.wechat && !unread.qq && !nextUnread());
+      add("refresh", "刷新会话", () => run("refresh"));
+      if (!item) add("settings", "妙妙小工具", () => run("settings"));
+    }
+    menu.hidden = false;
+    const rect = menuTarget.getBoundingClientRect();
+    const x = keyboard ? rect.left + 12 : event.clientX;
+    const y = keyboard ? rect.bottom : event.clientY;
+    menu.style.left = Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6)) + "px";
+    menu.style.top = Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6)) + "px";
+    menu.querySelector("button:enabled").focus({ preventScroll: true });
+  }
+
+  function mountMenu() {
+    menu = document.createElement("div");
+    menu.id = "selkies-aggregate-menu";
+    menu.className = "allow-native-input";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "聚合快捷操作");
+    menu.hidden = true;
+    document.body.appendChild(menu);
+    window.addEventListener("contextmenu", event => showMenu(event), true);
+    window.addEventListener("keydown", event => {
+      if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) &&
+          rail.contains(event.target)) return showMenu(event, true);
+      if (!menuTarget) return;
+      if (event.key === "Escape" || event.key === "Tab") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeMenu(true);
+      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const buttons = Array.from(menu.querySelectorAll("button:enabled"));
+        const offset = event.key === "ArrowUp" ? -1 : 1;
+        const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
+          (buttons.indexOf(document.activeElement) + offset + buttons.length) % buttons.length;
+        buttons[index].focus();
+      }
+    }, true);
+    for (const type of ["pointerdown", "focusin", "scroll"]) {
+      window.addEventListener(type, event => {
+        if (menuTarget && !menu.contains(event.target)) closeMenu();
+      }, true);
+    }
+    for (const type of ["resize", "blur"]) window.addEventListener(type, () => closeMenu());
   }
 
   function handleClick(event) {
@@ -749,6 +962,13 @@
     modeButton.innerHTML = svg("enter") + "<span>聚合</span>";
     label(modeButton, "进入聚合模式");
     modeButton.hidden = false;
+    frame = document.createElement("div");
+    frame.id = "selkies-aggregate-frame";
+    frame.hidden = true;
+    frame.setAttribute("aria-hidden", "true");
+    sweep = document.createElement("div");
+    frame.appendChild(sweep);
+    document.body.appendChild(frame);
     backdrop = document.createElement("div");
     backdrop.id = "selkies-aggregate-backdrop";
     backdrop.className = "allow-native-input";
@@ -792,7 +1012,10 @@
       'referrerpolicy="no-referrer" draggable="false" aria-label="打开 QQ 邮箱网页版（新窗口）" title="打开 QQ 邮箱网页版（新窗口）">' +
       svg("mail") + '</a>' +
       button("next", "下一个未读会话或应用提醒", svg("next")) +
-      button("refresh", "刷新会话", svg("refresh")) + '</div></footer></div></div>';
+      button("refresh", "刷新会话", svg("refresh")) + '</div>' +
+      '<div id="selkies-aggregate-health" role="img" aria-label="传输、节流和画面状态">' +
+      '<span class="selkies-stream-health-dot selkies-stream-health-drop"></span><i></i>' +
+      '<span class="selkies-stream-health-dot selkies-stream-health-stall"></span></div></footer></div></div>';
     stack = rail.querySelector(".aggregate-stack");
     body = rail.querySelector(".aggregate-body");
     resume = rail.querySelector('[data-aggregate-action="resume"]');
@@ -800,6 +1023,7 @@
     scroll = rail.querySelector(".aggregate-list");
     list = rail.querySelector(".aggregate-chats");
     empty = rail.querySelector(".aggregate-help");
+    mountMenu();
     search.addEventListener("input", () => {
       filterRows();
       scroll.scrollTop = 0;
@@ -829,6 +1053,7 @@
     window.addEventListener("online", restorePlatformIcons);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
+        closeMenu();
         endMotion();
         cancelNavigation();
       } else {
@@ -861,6 +1086,7 @@
         rail.getBoundingClientRect().width >= 65 ? state.active : "";
     },
     get revision() { return needPictures ? -1 : state.revision; },
+    hasUnread(app) { return state.enabled && indexedUnread.has(app); },
     setVisible(value) {
       if (visible === value) return;
       visible = value;

@@ -384,7 +384,9 @@ class AvatarCache:
                     cached = self._cache.get(identity)
                     if cached and cached[3] == pixels:
                         fresh[identity] = cached[1], pixels
-                    elif row.get("avatar_rect") or _looks_painted(image.data, w, h):
+                    # An explicit QQ avatar container exists even before
+                    # Chromium has painted it. Never commit a flat placeholder.
+                    elif (app != "qq" and row.get("avatar_rect")) or _looks_painted(image.data, w, h):
                         fresh[identity] = _png(image, w, h), pixels
             finally:
                 if pixmap:

@@ -171,6 +171,10 @@
   var activeUnreadClearLastAt = 0;
   var qqUnread = false;
   var wechatUnread = false;
+  // App notifications are edges, conversation badges are snapshots. A local
+  // acknowledgement may retire the former without erasing other live rows.
+  var pendingAlerts = { wechat: 0, qq: 0 };
+  var readThrough = { wechat: 0, qq: 0 };
   var notificationPassthroughEnabled = sanitizeBool(getStoredValue("notification_passthrough_enabled"), false);
   var adaptiveSleepEnabled = sanitizeBool(getStoredValue("adaptive_sleep_enabled"), false);
   var adaptiveSleepIdleSeconds = sanitizeAdaptiveSleepIdleSeconds(
@@ -2254,7 +2258,7 @@
       document.title = unreadTitle;
       unreadTitleFlashTimer = window.setInterval(function () {
         unreadTitleFlashPhase = !unreadTitleFlashPhase;
-        document.title = unreadTitleFlashPhase ? unreadTitle : BASE_BRAND_TITLE;
+        document.title = unreadTitleFlashPhase ? getUnreadTitleText() : BASE_BRAND_TITLE;
       }, 900);
     }
     if (!unreadIconFlashTimer) {
@@ -2269,7 +2273,10 @@
   }
 
   function syncUnreadDockState() {
-    if (window.selkiesAggregate) window.selkiesAggregate.setUnread(wechatUnread, qqUnread);
+    var aggregate = window.selkiesAggregate;
+    wechatUnread = !!(pendingAlerts.wechat || aggregate?.hasUnread?.("wechat"));
+    qqUnread = !!(pendingAlerts.qq || aggregate?.hasUnread?.("qq"));
+    if (aggregate) aggregate.setUnread(wechatUnread, qqUnread);
     var shell = document.getElementById("selkies-bottom-action-dock-shell");
     if (!shell) return;
     var wechatButton = shell.querySelector('[data-dock-action="wechat-focus"]');
@@ -2283,11 +2290,16 @@
     syncUnreadDocumentTitle();
   }
 
-  function setUnreadState(app, unread) {
-    if (app === "wechat") {
-      wechatUnread = !!unread;
-    } else if (app === "qq") {
-      qqUnread = !!unread;
+  function setUnreadState(app, unread, eventId) {
+    if (app !== "wechat" && app !== "qq") return;
+    if (unread) {
+      if (eventId && eventId <= readThrough[app]) return;
+      pendingAlerts[app] = Math.max(pendingAlerts[app], eventId || 0) || -1;
+    } else {
+      var through = Number.isSafeInteger(eventId) ? eventId : notificationCursor;
+      readThrough[app] = Math.max(readThrough[app], through);
+      if (pendingAlerts[app] > through) return;
+      pendingAlerts[app] = 0;
     }
     syncUnreadDockState();
   }
@@ -2350,12 +2362,13 @@
   function shouldSkipUnreadClearEvent(event) {
     if (!event || !event.target || !event.target.closest) return false;
     if (event.target.closest("#selkies-bottom-action-dock-shell")) return true;
-    if (event.target.closest("#selkies-aggregate-rail,#selkies-notification-center")) return true;
+    if (event.target.closest("#selkies-aggregate-rail,#selkies-aggregate-menu,#selkies-aggregate-backdrop,#selkies-notification-center")) return true;
     if (event.target.closest("#selkies-activity-layer")) return true;
     if (event.target.closest("#selkies-local-link-prompt")) return true;
     if (event.target.closest("#selkies-link-history-section")) return true;
     if (event.target.closest(".selkies-link-sidebar")) return true;
-    if (isFormLikeElement(event.target)) return true;
+    if (!isRemoteKeyboardSurface(event.target) && !event.target.closest("#keyboard-input-assist") &&
+        isFormLikeElement(event.target)) return true;
     return false;
   }
 
@@ -2377,8 +2390,10 @@
       });
   }
 
-  function clearUnreadFromActiveRemoteApp() {
-    if (!(wechatUnread || qqUnread)) return;
+  function clearUnreadFromActiveRemoteApp(through = notificationCursor) {
+    // A foreground query can retire only app-level alerts. Indexed badges
+    // belong to individual rows and need no query on each keystroke.
+    if (!(pendingAlerts.wechat || pendingAlerts.qq)) return;
     if (activeUnreadClearRequest) return;
     var now = Date.now();
     if (now - activeUnreadClearLastAt < 250) return;
@@ -2387,9 +2402,8 @@
       .then(function (payload) {
         var app = String(payload && payload.app || "").toLowerCase();
         if (app !== "wechat" && app !== "qq") return;
-        if (app === "wechat" && !wechatUnread) return;
-        if (app === "qq" && !qqUnread) return;
-        setUnreadState(app, false);
+        if (!pendingAlerts[app]) return;
+        setUnreadState(app, false, through);
         if (pendingUnreadClearApp === app) {
           clearPendingUnreadClearState();
         }
@@ -2400,7 +2414,7 @@
   }
 
   function clearUnreadOnPrimaryInteraction(event) {
-    if (!(pendingUnreadClearApp || wechatUnread || qqUnread)) return;
+    if (!(pendingUnreadClearApp || pendingAlerts.wechat || pendingAlerts.qq)) return;
     if (pendingUnreadClearExpiresAt && Date.now() > pendingUnreadClearExpiresAt) {
       clearPendingUnreadClearState();
     }
@@ -2411,7 +2425,7 @@
       // remote pointer event arrive before checking the actual foreground.
       if (event && event.type === "pointerdown") {
         window.clearTimeout(aggregateUnreadTimer);
-        aggregateUnreadTimer = window.setTimeout(clearUnreadFromActiveRemoteApp, 360);
+        aggregateUnreadTimer = window.setTimeout(clearUnreadFromActiveRemoteApp, 360, notificationCursor);
       } else {
         clearUnreadFromActiveRemoteApp();
       }
@@ -2967,6 +2981,13 @@
     speedEl.textContent = fresh ? (receiving ? "\u2193 " : "\u2191 ") + formatTrafficSpeed(Math.max(upload, download)) : "-- KB/s";
     speedEl.setAttribute("data-direction", receiving ? "receive" : "send");
     latencyEl.textContent = "RTT " + (fresh && latency !== null ? Math.round(latency) + " ms" : "-- ms");
+    if (speedEl.dataset && latencyEl.dataset) {
+      // The avatar strip only has room for a compact rate and a ping.
+      var rate = Math.max(upload, download) * 1000 / 8192;
+      speedEl.dataset.compact = fresh ? (receiving ? "↓" : "↑") +
+        (rate >= 1024 ? Math.round(rate / 1024) + "M" : Math.round(rate) + "K") : "--";
+      latencyEl.dataset.compact = (fresh && latency !== null ? Math.round(latency) : "--") + "ms";
+    }
     el.title = fresh ? "接收 " + formatTrafficSpeed(upload) + " / 发送 " + formatTrafficSpeed(download) + " · 当前往返延迟 " + (latency !== null ? Math.round(latency) + " ms" : "暂无数据") : "等待网络统计";
   }
 
@@ -3272,7 +3293,7 @@
       }
       var app = String(event.app || "");
       if (app === "wechat" || app === "qq") {
-        setUnreadState(app, true);
+        setUnreadState(app, true, eventId);
         if (notificationPassthroughEnabled) {
           queuePassthroughNotification(event);
         }
@@ -3315,12 +3336,16 @@
         .then(function (payload) {
           if (!payload || !payload.ok) return;
           if (payload.aggregate && window.selkiesAggregate) window.selkiesAggregate.sync(payload.aggregate);
-          if (payload.reset_required) {
+          var latest = parseTimestamp(payload.latest_id);
+          if (payload.reset_required || latest < notificationCursor) {
+            // Notification IDs restart with the bridge.
+            readThrough = { wechat: 0, qq: 0 };
+            pendingAlerts = { wechat: 0, qq: 0 };
+            syncUnreadDockState();
             notificationCursor = 0;
             setStoredValue(notificationCursorKey, notificationCursor);
           }
           applyNotificationEvents(payload.events);
-          var latest = parseTimestamp(payload.latest_id);
           if (latest > notificationCursor) {
             notificationCursor = latest;
             setStoredValue(notificationCursorKey, notificationCursor);
@@ -6506,6 +6531,13 @@
   function syncSidebarToggleLowLatencyState() {
     var toggle = findSidebarToggleButton();
     clearStaleSidebarToggleState(toggle);
+    var rail = document.getElementById("selkies-aggregate-health");
+    var mode = isDynamicLatencyMousePresent() ? "mouse" :
+      dynamicLatencyApplied && getDynamicLatencyConfig().enabled ? "active" : "";
+    if (rail) {
+      if (rail.dataset.mode !== mode) rail.dataset.mode = mode;
+      syncSidebarStreamHealth(rail);
+    }
     if (!toggle) return;
     toggle.setAttribute("data-selkies-sidebar-toggle", "1");
     toggle.style.setProperty("position", "fixed", "important");
@@ -6523,10 +6555,10 @@
       indicator.setAttribute("aria-hidden", "true");
       toggle.appendChild(indicator);
     }
-    if (isDynamicLatencyMousePresent()) {
+    if (mode === "mouse") {
       toggle.setAttribute("data-selkies-low-latency", "mouse");
       indicator.setAttribute("data-active", "mouse");
-    } else if (dynamicLatencyApplied && getDynamicLatencyConfig().enabled) {
+    } else if (mode === "active") {
       toggle.setAttribute("data-selkies-low-latency", "active");
       indicator.setAttribute("data-active", "1");
     } else {
@@ -6553,7 +6585,9 @@
         if (dot.getAttribute("data-active") !== "1") dot.setAttribute("data-active", "1");
       } else if (dot.getAttribute("data-active") !== null) dot.removeAttribute("data-active");
     });
-    var hint = "上方红点：传输异常或视频丢帧；下方紫点：画面卡顿";
+    var hint = toggle.id === "selkies-aggregate-health" ?
+      "左侧红点指示传输异常或视频丢帧，右侧紫点指示画面卡顿。橙色表示鼠标在页面内，彩虹表示已节流。" :
+      "上方红点：传输异常或视频丢帧；下方紫点：画面卡顿";
     var saved = toggle.__selkiesHealthTitle;
     var current = toggle.getAttribute("title");
     if (!saved || current !== saved.applied) saved = { original: current, applied: "" };
@@ -6571,6 +6605,7 @@
     };
     health.onChange = function () {
       syncSidebarStreamHealth(findSidebarToggleButton());
+      syncSidebarStreamHealth(document.getElementById("selkies-aggregate-health"));
     };
     health.start();
   }
@@ -8106,6 +8141,8 @@
       window.selkiesAggregate.init(shell, {
         url: notificationApiPath("aggregate"),
         settings: openAggregateTools,
+        unreadChanged: syncUnreadDockState,
+        acknowledge: function (app, through) { setUnreadState(app, false, through); },
         before: function () {
           noteUiInteraction();
           clearPendingUnreadClearState();

@@ -153,6 +153,9 @@ class AggregateSessionTests(unittest.TestCase):
             self.assertTrue(result["ok"], result["error"])
             self.assertEqual(result["aggregate"]["active"], chat["app"])
             self.assertEqual(result["aggregate"]["active_conversation"], chat["id"])
+            counts = {row["app"]: row["unread"] for row in result["aggregate"]["conversations"]}
+            self.assertEqual(counts, {"wechat": 0, "qq": 3 if chat is wechat else 0})
+        self.assertEqual((wechat["unread"], qq["unread"]), (2, 3))
         self.assertEqual(self.provider.activations, [("wechat", 11, "wx-1"), ("qq", 22, "qq-1")])
         state = self.mode.command({"action": "leave"})["aggregate"]
         self.assertEqual(state["conversations"], [])

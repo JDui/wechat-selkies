@@ -10,6 +10,7 @@ import time
 from aggregate_index import ChatIndex, identity, signature
 from aggregate_paging import collect, fingerprint, locate
 from aggregate_labels import parse_row
+from aggregate_windows import titlebar_height
 
 
 APPS = ("wechat", "qq")
@@ -228,7 +229,8 @@ class AggregateSession:
         # A client can reposition itself after an asynchronous WM resize.
         # Check the actual edge even when no app or display ID changed.
         drift = (frame and covered and target not in snapshot.get("fixed", ()) and snapshot["active"] == target and
-                 frame[0] + covered > snapshot.get("origin", 0) + self._inset(snapshot) + 2)
+                 (frame[0] + covered > snapshot.get("origin", 0) + self._inset(snapshot) + 2
+                  or ("top" in snapshot and frame[1] > snapshot["top"] - titlebar_height(target, covered) + 2)))
         if target and (not passive or key != self._last_layout_key or drift):
             snapshot = self._apply(snapshot, target, focus=not passive, left_inset=self._inset(snapshot),
                                    native_width=covered)
@@ -683,9 +685,10 @@ class AggregateSession:
         def aligned(now):
             frame = now.get("frames", {}).get(app)
             edge = now.get("origin", 0) + navigation_width - source.width
+            trim = titlebar_height(app, source.width) if "top" in now and not fixed else 0
             return (frame and matches(now)
                     and frame[0] == edge and frame[2] == now["width"] - navigation_width + source.width
-                    and frame[3] == now["height"])
+                    and frame[1] == now.get("top", 0) - trim and frame[3] == now["height"] + trim)
 
         live = snapshot if aligned(snapshot) else self._apply(
             snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width)
@@ -713,6 +716,7 @@ class AggregateSession:
             self._last_layout_key = None
             if ok:
                 source.selected = token
+                source.acknowledge(item)
                 if navigation_width == self._inset(live) and aligned(live):
                     self._last_layout_key = self._layout_key(live, app, source.width)
                     self._observe(live)

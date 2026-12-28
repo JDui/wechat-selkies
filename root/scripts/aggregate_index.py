@@ -1,5 +1,6 @@
 """Short-lived native chat index. Never use notification arrival or titles as IDs."""
 
+from collections import Counter
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -40,6 +41,29 @@ class Source:
     expires: float = 0
     retry: float = 0
     last_fill: str = ""
+    receipts: dict = field(default_factory=dict)
+
+    def acknowledge(self, item):
+        # Activation was verified against the live client. Keep the native
+        # value for paging, sorting and detecting a new arrival in this minute.
+        if item["unread"]:
+            self.receipts[item["id"]] = signature(item), item["unread"]
+
+    def display_entries(self):
+        if not self.receipts:
+            return self.entries()
+        visible, retained = [], {}
+        for item in self.entries():
+            token = item["id"]
+            receipt = self.receipts.get(token)
+            if receipt and signature(item) == receipt[0] and 0 < item["unread"] <= receipt[1]:
+                retained[token] = receipt[0], item["unread"]
+                item = {**item, "unread": 0}
+            visible.append(item)
+        # A native zero, a new preview, an increased count or a vanished row
+        # retires the receipt. Do not change previously published snapshots.
+        self.receipts = retained
+        return visible
 
     def remember(self, app, rows, *, portraits=None):
         # Only retain display data. Paths and coordinates from other pages
@@ -215,6 +239,7 @@ class Source:
 
     def replace(self, app, scanned, fallback_frame, avatars):
         if self.page.get("handle") != scanned.get("handle"):
+            self.receipts.clear()
             self.catalog.clear()
             self.catalog_positions.clear()
             self.retry, self.last_fill = 0, ""
@@ -302,6 +327,9 @@ class Source:
                     status = "partial"
             merged.update(parsed)
             parsed = merged
+        if (app == "qq" and self.rows and parsed and scanned.get("handle") and
+                not self.recycled and not replaced and not scanned.get("unstable")):
+            self._retain_qq_portraits(parsed, ordinals)
         self.changed = activity
         # When the same viewport's object slots all change identities on a
         # scroll, neither the slot count nor its computed setsize is global.
@@ -315,6 +343,27 @@ class Source:
         self.status = "partial" if self.coverage["kind"] == "partial" else status
         self._reconcile_catalog(selected)
         self.selected = selected[0] if len(selected) == 1 else ""
+
+    def _retain_qq_portraits(self, parsed, ordinals):
+        # QQ often updates a preview behind WeChat, where an uncomposited
+        # window cannot be sampled. The next verified image always wins.
+        # Do not infer continuity from a name or a recycled slot alone.
+        old_titles = Counter(row["title"] for row in self.entries())
+        new_titles = Counter(row["title"] for row in parsed.values())
+        keys = list(parsed)
+        old_keys = list(self.rows)
+        for i, key in enumerate(keys):
+            row, old = parsed[key], self.rows.get(key)
+            if (row.get("avatar") or not old or not old.get("avatar") or row["id"] != old["id"]
+                    or old_titles[row["title"]] != 1 or new_titles[row["title"]] != 1
+                    or ordinals[key][1] != self.ordinals[key][1] or i >= len(old_keys) or old_keys[i] != key):
+                continue
+            # Require an unchanged neighbour in this same list at this same
+            # offset. A page turn, a solitary item or a homonym fails closed.
+            if any(0 <= j < min(len(keys), len(old_keys)) and keys[j] == old_keys[j]
+                   and signature(parsed[keys[j]]) == signature(self.rows[keys[j]])
+                   for j in (i - 1, i + 1)):
+                row["avatar"] = old["avatar"]
 
 
 class ChatIndex:
@@ -337,7 +386,7 @@ class ChatIndex:
         return self.sources[app].width if app in self.sources else 0
 
     def view(self, active):
-        entries = [item for source in self.sources.values() for item in source.entries()]
+        entries = [item for source in self.sources.values() for item in source.display_entries()]
         # Sort only the published view. Native order and paging fingerprints
         # must remain untouched when a client pins or unpins a conversation.
         entries.sort(key=lambda item: (not item.get("pinned"), -item["updated_at"],

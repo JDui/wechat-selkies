@@ -179,6 +179,10 @@ class EventQueue:
                 events = [event for event in self._events if event["id"] > since_id]
             return events, latest_id, reset_required
 
+    def latest_id(self):
+        with self._lock:
+            return self._next_id - 1
+
 
 QUEUE = EventQueue(MAX_EVENTS)
 MODE_LOCK = threading.Lock()
@@ -1173,7 +1177,12 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
                     or not isinstance(payload, dict)):
                 self._send_json(400, {"ok": False, "error": "invalid_request", "aggregate": AGGREGATE.status()})
                 return
+            # A navigation can take several seconds. Only acknowledge events
+            # already queued before it began, including those in a late pull.
+            through = QUEUE.latest_id()
             result = AGGREGATE.command(payload)
+            if result["ok"] and payload.get("action") in ("open", "native", "focus"):
+                result["read_through"] = through
             result["aggregate"] = AGGREGATE.for_viewer(
                 result["aggregate"], self.headers.get("X-Selkies-Avatar-Revision"))
             self._send_json(400 if result["error"] == "invalid_request" else 200, result)

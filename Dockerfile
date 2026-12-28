@@ -301,7 +301,7 @@ RUN PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_harmony_fonts.py && \
     PYTHONDONTWRITEBYTECODE=1 python3 /tmp/install_misans_fonts.py && \
     rm /tmp/install_harmony_fonts.py /tmp/install_misans_fonts.py
 
-LABEL org.opencontainers.image.version="2.12.3"
+LABEL org.opencontainers.image.version="2.12.4"
 # Upgrade the base Selkies Pixelflux package in place. All video codecs now use
 # the same 2.2.3 API; do not install a second private wheel or retain the 1.6.2 ABI.
 ARG PIXELFLUX_PIP_INDEX_URL=https://pypi.org/simple
