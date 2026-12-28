@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+source /scripts/qq/qq-processes.sh
+
 is_true() {
     case "${1:-}" in
         true|TRUE|1|yes|YES|on|ON) return 0 ;;
@@ -17,7 +19,7 @@ validate_timeout() {
     fi
 }
 
-pids="$(pgrep -f '^/usr/bin/[q]q([[:space:]]|$)' || true)"
+pids="$(qq_main_pids || true)"
 if [ -z "$pids" ]; then
     exit 1
 fi

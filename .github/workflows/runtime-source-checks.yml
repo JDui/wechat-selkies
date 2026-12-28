@@ -73,6 +73,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_upload_worker.py'
           python -m unittest discover -s tests -p 'test_uploader_bridge.py'
           python -m unittest discover -s tests -p 'test_aggregate_*.py'
+          python -m unittest discover -s tests -p 'test_qq_watchdog.py'
           python -m unittest discover -s tests -p 'test_desktop_fonts.py'
           python -m unittest discover -s tests -p 'test_harmony_fonts.py'
       - name: Validate browser typography integration

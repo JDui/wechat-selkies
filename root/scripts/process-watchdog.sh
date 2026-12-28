@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+source /scripts/qq/qq-processes.sh
+
 is_true() {
     case "${1:-}" in
         true|TRUE|1|yes|YES|on|ON) return 0 ;;
@@ -134,7 +136,7 @@ while true; do
     fi
 
     if is_true "${AUTO_START_QQ:-false}" && is_true "${WATCHDOG_RESTART_QQ:-true}"; then
-        if ! pgrep -af '^/usr/bin/[q]q([[:space:]]|$)' >/dev/null 2>&1; then
+        if ! qq_main_pids >/dev/null 2>&1; then
             echo "0" >"$qq_fail_counter_file"
             safe_restart "qq" "/scripts/qq/qq-launch.sh"
         elif is_true "${QQ_WATCHDOG_HANG_DETECT:-true}"; then

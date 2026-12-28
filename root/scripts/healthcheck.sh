@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+source /scripts/qq/qq-processes.sh
+
 is_true() {
     case "${1:-}" in
         true|TRUE|1|yes|YES|on|ON) return 0 ;;
@@ -53,7 +55,7 @@ if is_true "${AUTO_START_WECHAT:-true}" && is_true "${WATCHDOG_RESTART_WECHAT:-t
 fi
 
 if is_true "${AUTO_START_QQ:-false}" && is_true "${WATCHDOG_RESTART_QQ:-true}"; then
-    if ! pgrep -af '^/usr/bin/[q]q([[:space:]]|$)' >/dev/null 2>&1; then
+    if ! qq_main_pids >/dev/null 2>&1; then
         echo "qq process missing"
         exit 1
     fi

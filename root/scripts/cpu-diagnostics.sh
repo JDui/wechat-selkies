@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
+source /scripts/qq/qq-processes.sh
+
 echo "== CPU visibility =="
 echo "nproc: $(nproc 2>/dev/null || echo unknown)"
 if command -v getconf >/dev/null 2>&1; then
@@ -68,7 +70,7 @@ echo "diagnostic shell core soft/hard: $(ulimit -Sc) / $(ulimit -Hc)"
 if [ -r /proc/sys/kernel/core_pattern ]; then
   echo "kernel.core_pattern: $(cat /proc/sys/kernel/core_pattern)"
 fi
-for task_pid in $(pgrep -f '^/usr/bin/([w]echat|[q]q)([[:space:]]|$)' || true); do
+for task_pid in $(pgrep -f '^/usr/bin/[w]echat([[:space:]]|$)' || true) $(qq_main_pids || true); do
   echo "app pid=$task_pid:"
   grep -E 'Max core file size' "/proc/$task_pid/limits" 2>/dev/null || true
   grep -E '^(Name|State|VmRSS|VmSwap|Threads):' "/proc/$task_pid/status" 2>/dev/null || true

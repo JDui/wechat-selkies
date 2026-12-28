@@ -14,9 +14,15 @@ on:
         default: true
   push:
     branches: [AXiVer]
-    paths: [".github/workflows/docker-smoke.yml"]
+    paths:
+      - ".github/workflows/docker-smoke.yml"
+      - "root/scripts/qq/qq-*.sh"
+      - "root/scripts/healthcheck.sh"
+      - "root/scripts/process-watchdog.sh"
+      - "root/scripts/run-desktop-app.sh"
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   desktop:
@@ -27,22 +33,34 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
-      - name: Start the public image with a fresh profile
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - name: Test the current scripts on push or the original image on manual runs
         shell: bash
         env:
           TAG: ${{ inputs.tag || 'latest' }}
-          WATCHDOG_RESTART_QQ: ${{ github.event_name == 'workflow_dispatch' && inputs.qq_watchdog }}
+          WATCHDOG_RESTART_QQ: ${{ github.event_name == 'push' || inputs.qq_watchdog }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$ ]]
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
           docker pull "$image"
           docker image inspect --format '{{.Architecture}} {{.RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+          mounts=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "Testing the branch watchdog scripts on the published base image"
+            for script in healthcheck.sh process-watchdog.sh run-desktop-app.sh cpu-diagnostics.sh qq/qq-{healthcheck,processes,restart,launch}.sh; do
+              chmod +x "root/scripts/$script"
+              mounts+=(-v "$PWD/root/scripts/$script:/scripts/$script:ro")
+            done
+          fi
           export PASSWORD
           PASSWORD="$(openssl rand -hex 12)"
           echo "::add-mask::$PASSWORD"
-          docker run -d --name desktop --shm-size=2g -p 127.0.0.1:3001:3001 \
-            -e PASSWORD -e WATCHDOG_RESTART_QQ -e AUTO_START_QQ=true -e AUTO_START_WECHAT=true "$image"
+          docker run -d "${mounts[@]}" --name desktop --shm-size=2g -p 127.0.0.1:3001:3001 \
+            -e PASSWORD -e WATCHDOG_INTERVAL=8 -e WATCHDOG_RESTART_QQ -e AUTO_START_QQ=true -e AUTO_START_WECHAT=true "$image"
           base=https://127.0.0.1:3001
           cd "$RUNNER_TEMP"
           for attempt in {1..48}; do
@@ -63,7 +81,7 @@ jobs:
             grep -qi aggregate "aggregate.$ext"
           done
           docker exec desktop dpkg-query -W wechat linuxqq libsecret-1-0
-          sleep 26
+          sleep 24
           docker exec desktop /scripts/healthcheck.sh
           docker exec desktop ps -C qq -o pid,ppid,state,args | cut -c1-105
           docker exec desktop pgrep -x qq >/dev/null
@@ -71,6 +89,19 @@ jobs:
           if ! docker exec desktop /scripts/qq/qq-healthcheck.sh; then
             echo "::warning::Native QQ health probe failed with QQ processes present."
             [[ "$WATCHDOG_RESTART_QQ" == false ]]
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Check recovery in this disposable, logged-out desktop only.
+            docker exec desktop bash -ec 'source /scripts/qq/qq-processes.sh; pid=$(qq_main_pids); [[ "$pid" =~ ^[0-9]+$ ]]; kill -TERM "$pid"'
+            for attempt in {1..18}; do
+              sleep 3
+              if docker exec desktop /scripts/qq/qq-healthcheck.sh &&
+                 docker exec desktop sh -c 'test "$(grep -c "qq-client] STARTED" /config/logs/qq-client.log)" = 2'; then break; fi
+            done
+            sleep 10
+            docker exec desktop /scripts/healthcheck.sh
+            docker exec desktop sh -c 'test "$(grep -c "qq-client] STARTED" /config/logs/qq-client.log)" = 2'
+            echo "QQ recovered once after termination."
           fi
           echo "Desktop, WeChat, QQ, HTTPS, PIN and aggregate assets passed."
       - name: Diagnose startup failures
