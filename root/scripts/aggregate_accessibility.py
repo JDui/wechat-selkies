@@ -1103,8 +1103,21 @@ def _click(pid, point, recheck):
             trace("click-input-busy")
             return False
         if not hit():
-            trace("click-window-covered")
-            return False
+            # A recently released XDND visit can retain the sidebar's input
+            # shield until its pending Drop has drained. Retry only while
+            # our own marked window blocks this exact point. No input yet.
+            until = time.monotonic() + .38
+            while True:
+                top = root.translate_coords(root, x, y).child
+                if (not top or top.id != value(root, "_AXI_DRAG_RAIL")
+                        or value(top, "_AXI_DOWNLOAD_TARGET") != 1
+                        or root.query_pointer().mask & blocked or time.monotonic() >= until):
+                    trace("click-window-covered")
+                    return False
+                time.sleep(.025)
+                if hit():
+                    trace("click-rail-cleared")
+                    break
         if not recheck():
             trace("click-row-changed")
             return False
@@ -1897,7 +1910,7 @@ class AccessibleChats:
                     return False
                 if native_page:
                     return OpenedPage() if not cancelled() else False
-                until = tree.deadline = time.monotonic() + (1.35 if native_poll else .80)
+                until = tree.deadline = time.monotonic() + (1.35 if native_poll or app == "wechat" else .80)
                 check_pane = time.monotonic() + .065
                 settle = time.monotonic() + .20 if names else 0
                 while not cancelled() and time.monotonic() < until:

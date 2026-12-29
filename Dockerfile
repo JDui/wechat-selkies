@@ -155,7 +155,7 @@ ENTRYPOINT ["/init"]
 EXPOSE 3000 3001
 VOLUME ["/config"]
 
-LABEL org.opencontainers.image.version="3.1.11"
+LABEL org.opencontainers.image.version="3.1.12"
 LABEL org.opencontainers.image.authors="nickrunning"
 LABEL org.opencontainers.image.source="https://github.com/JDui/wechat-selkies"
 LABEL org.opencontainers.image.documentation="https://github.com/JDui/wechat-selkies#readme"

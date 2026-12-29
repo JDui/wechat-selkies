@@ -78,6 +78,8 @@ def map_rect(dock, surface, remote):
 HOVER_ATOM = "_AXI_CHAT_HOVER"
 DWELL_SECONDS = 1.2
 HANDOFF_ATOM = "_AXI_CHAT_HANDOFF"
+PARK_REQUEST = "_AXI_CHAT_PARK_REQUEST"
+PARK_ATOM = "_AXI_CHAT_PARKED"
 ANCHOR_ATOM = "_AXI_CHAT_ANCHOR"
 OFFER_ATOM = "_AXI_CHAT_OFFER"
 LAND_RESULTS = {1: "released-in-editor", 2: "visit-changed", 3: "no-destination",
@@ -255,6 +257,9 @@ def run(manager):
     hover_id = 0
     release_atom = connection.intern_atom("_AXI_CHAT_RELEASE")
     ready_atom = connection.intern_atom("_AXI_CHAT_READY")
+    park_request = connection.intern_atom(PARK_REQUEST)
+    park_atom = connection.intern_atom(PARK_ATOM)
+    parked = None
     landing = dwell = None
     fallback_ready = False
 
@@ -278,6 +283,7 @@ def run(manager):
             target.delete_property(hover_atom)
             target.delete_property(anchor_atom)
             target.delete_property(offer_atom)
+            target.delete_property(park_request)
             target.delete_property(release_atom)
             target.delete_property(ready_atom)
             connection.flush()
@@ -299,12 +305,80 @@ def run(manager):
             connection.flush()
 
     def reset(phase):
-        nonlocal source, accepted, awaiting_selection, release_grace
+        nonlocal source, accepted, awaiting_selection, release_grace, parked
+        if parked is not None:
+            connection.ungrab_pointer(X.CurrentTime)
+            target.delete_property(park_atom)
+            parked = None
+            connection.flush()
         cancel_hover()
         source, accepted, awaiting_selection = None, False, False
         if phase in ("received", "rejected", "cancelled"):
             release_grace = 0
         emit(phase)
+
+    def deliver(token, point, timestamp, *, epoch=None):
+        nonlocal armed, release_grace
+        from aggregate_forward import relay_drop
+        cancel_hover()
+        emit("drop")
+        armed = False
+        release_grace = 0
+        if parked:
+            connection.ungrab_pointer(X.CurrentTime)
+        target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
+        # Keep the XID until Finished, but remove the InputOnly window
+        # from hit testing while the original list is being selected.
+        target.unmap()
+        target.change_property(handoff_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
+        connection.sync()
+        drag_log(hover_id, "handoff", "drop", formats=len(offers), continued=int(bool(parked)))
+        try:
+            stage = relay_drop(token, target.id, hover_id, (*point, 1, 1), drag_owner.id,
+                               source_version, offers, timestamp,
+                               lambda: manager.destination(drag_lease, *point) == token,
+                               expected_epoch=epoch)
+        except Exception as exc:
+            drag_log(hover_id, "handoff", "error", error=type(exc).__name__)
+            stage = "handoff-error"
+        finally:
+            target.delete_property(handoff_atom)
+            target.map()
+        success = stage == "finished"
+        send("XdndFinished", [target.id, int(success), atoms["XdndActionCopy"] if success else 0, 0, 0])
+        if not success:
+            manager.event("handoff-failed", reason=stage)
+        reset("received" if success else "rejected")
+
+    def park(timestamp, point):
+        nonlocal parked
+        proof = target.get_property(park_request, Xatom.CARDINAL, 0, 3, delete=True)
+        if (not proof or proof.bytes_after or len(proof.value) != 3
+                or tuple(proof.value[:2]) != (hover_id, drag_owner.id)
+                or (proof.value[2] ^ drag_owner.id) & ~connection.display.info.resource_id_mask):
+            return False
+        # The physical button is still down after Qt has ended its own
+        # drag loop. Grab only the pointer, never the keyboard or selection.
+        for _ in range(5):
+            if not root.query_pointer().mask & X.Button1Mask:
+                return False
+            result = target.grab_pointer(False, X.ButtonReleaseMask, X.GrabModeAsync, X.GrabModeAsync,
+                                         X.NONE, X.NONE, X.CurrentTime)
+            if result == X.GrabSuccess:
+                parked = dict(time=timestamp, until=time.monotonic() + 30,
+                              verified=None, point=point)
+                target.change_property(park_atom, Xatom.CARDINAL, 32, [drag_owner.id])
+                connection.flush()
+                drag_log(hover_id, "handoff", "held", formats=len(offers))
+                return True
+            time.sleep(.008)
+        drag_log(hover_id, "handoff", "grab-failed")
+        return False
+
+    def abort_park(reason):
+        drag_log(hover_id, "handoff", reason)
+        send("XdndFinished", [target.id, 0, 0, 0, 0])
+        reset("cancelled")
 
     emit("ready", window=target.id, rect=rect)
     try:
@@ -356,6 +430,10 @@ def run(manager):
                     if kind == outcome_atom:
                         if data[0] in (hover_id, 0) and data[1] in LAND_RESULTS:
                             drag_log(data[0], "release", LAND_RESULTS[data[1]], ms=data[2])
+                    elif parked is not None:
+                        # The original Drop has already been accepted. No
+                        # subsequent XDND position may replace this gesture.
+                        continue
                     elif kind == atoms["XdndEnter"]:
                         cancel_hover()
                         drag_lease = manager.current()
@@ -403,9 +481,12 @@ def run(manager):
                             allow_handoff = fallback_ready
                             released = root.query_pointer()
                             drop_point = route_point(released.root_x, released.root_y)
-                            cancel_hover()
                             ok = (accepted and route and route == manager.destination(drag_lease, *drop_point)
                                   and connection.get_selection_owner(atoms["XdndSelection"]) == drag_owner)
+                            if (ok and captured == route and released.mask & X.Button1Mask
+                                    and park(data[2] or stamp, drop_point)):
+                                continue
+                            cancel_hover()
                             if ok and route == "download":
                                 awaiting_selection = True
                                 deadline = time.monotonic() + 3
@@ -414,36 +495,7 @@ def run(manager):
                                 connection.flush()
                                 emit("drop")
                             elif ok and allow_handoff and captured == route and not released.mask & X.Button1Mask:
-                                # The source waits for Finished. Uncover the real list
-                                # before normal navigation (the physical grab is over).
-                                from aggregate_forward import relay_drop
-                                emit("drop")
-                                armed = False
-                                release_grace = 0
-                                target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
-                                # A mapped InputOnly window can still be reported
-                                # by XTranslateCoordinates with an empty input
-                                # shape. Keep its XID for Finished, not its slot
-                                # above the native row during fallback navigation.
-                                target.unmap()
-                                target.change_property(handoff_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
-                                connection.sync()
-                                drag_log(hover_id, "handoff", "drop", formats=len(offers))
-                                try:
-                                    stage = relay_drop(route, target.id, hover_id, (*drop_point, 1, 1), drag_owner.id,
-                                                       source_version, offers, data[2] or stamp,
-                                                       lambda: manager.destination(drag_lease, *drop_point) == route)
-                                except Exception as exc:
-                                    drag_log(hover_id, "handoff", "error", error=type(exc).__name__)
-                                    stage = "handoff-error"
-                                finally:
-                                    target.delete_property(handoff_atom)
-                                    target.map()
-                                success = stage == "finished"
-                                send("XdndFinished", [target.id, int(success), atoms["XdndActionCopy"] if success else 0, 0, 0])
-                                if not success:
-                                    manager.event("handoff-failed", reason=stage)
-                                reset("received" if success else "rejected")
+                                deliver(route, drop_point, data[2] or stamp)
                             else:
                                 send("XdndFinished", [target.id, 0, 0, 0, 0])
                                 reset("rejected")
@@ -466,6 +518,60 @@ def run(manager):
                         manager.error_id = str(time.monotonic_ns())
                         send("XdndFinished", [target.id, 0, 0, 0, 0])
                         reset("rejected")
+            if parked is not None:
+                # The original source still owns the selection and awaits
+                # Finished. Re-evaluate the leased rows from physical motion.
+                pointer = root.query_pointer()
+                button_down = bool(pointer.mask & X.Button1Mask)
+                actual = pointer.root_x, pointer.root_y
+                proof = target.get_property(park_atom, Xatom.CARDINAL, 0, 1)
+                if (not proof or tuple(proof.value) != (drag_owner.id,)
+                        or not current_rect or time.monotonic() >= parked["until"]
+                        or pointer.mask & (X.Button2Mask | X.Button3Mask)
+                        or connection.get_selection_owner(atoms["XdndSelection"]) != drag_owner):
+                    abort_park("held-cancelled")
+                    continue
+                if dwell is not None and dwell.done() and isinstance(dwell.result(), dict):
+                    selected = dwell.result()
+                    if selected.get("epoch") is not None and selected.get("frame"):
+                        parked["verified"] = (hover.token, parked["point"], selected)
+                hit = manager.destination(drag_lease, *actual)
+                if not button_down:
+                    if hit and hit != "download" and hit == hover.token:
+                        deliver(hit, actual, parked["time"])
+                    elif not hit and parked["verified"]:
+                        token, card, selected = parked["verified"]
+                        left, top, wide, high, nav = selected["frame"]
+                        if (left + nav <= actual[0] < left + wide and top <= actual[1] < top + high
+                                and manager.destination(drag_lease, *card) == token):
+                            deliver(token, card, parked["time"], epoch=selected["epoch"])
+                        else:
+                            abort_park("left-chat")
+                    else:
+                        abort_park("no-confirmed-target")
+                    continue
+                if hit == "download":
+                    hit = None
+                if (not hit and actual[0] >= x + width and hover.token and dwell is not None
+                        and not dwell.done()):
+                    # The row activation can paint just before its accessibility
+                    # acknowledgement. Preserve that visit briefly on the way to
+                    # the right pane. Another row or a release never waits here.
+                    until = parked.setdefault("settle", time.monotonic() + .28)
+                    if time.monotonic() < until:
+                        select.select([connection.fileno()], [], [], .012)
+                        continue
+                else:
+                    parked.pop("settle", None)
+                if hit != hover.token:
+                    cancel_hover()
+                    if hit:
+                        parked["verified"] = None
+                    emit("position", accepted=bool(hit), target=hit)
+                route = hit
+                if hit:
+                    parked["point"] = actual
+                deadline = parked["until"]
             # A stationary pointer may never generate another XdndPosition.
             # Recheck the physical button, owner and both leases every turn.
             if (source and source_version >= 3 and route and route != "download" and not awaiting_selection
@@ -516,8 +622,11 @@ def run(manager):
                     if (dest and connection.get_selection_owner(atoms["XdndSelection"]) == drag_owner
                             and all(type(n) is int and 0 < n < 32768 for n in dest["point"])):
                         response.extend([dest["xid"], dest["pid"], *dest["point"]])
-                        threading.Thread(target=_watch_landing, name="xdnd-receipt", daemon=True,
-                                         args=(hover_id, source.id, dest["xid"])).start()
+                        if parked is not None:
+                            parked["verified"] = (route, parked["point"], dest)
+                        else:
+                            threading.Thread(target=_watch_landing, name="xdnd-receipt", daemon=True,
+                                             args=(hover_id, source.id, dest["xid"])).start()
                     elif not dest and accepted and manager.destination(drag_lease, *route_point(
                             pointer.root_x, pointer.root_y)) == route:
                         # Only a failed held selection may fall back to an

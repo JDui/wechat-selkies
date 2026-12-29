@@ -7,7 +7,8 @@ import os
 import select
 import time
 
-from xdnd_receiver import ANCHOR_ATOM, HANDOFF_ATOM, HOVER_ATOM, OFFER_ATOM, drag_log
+from xdnd_receiver import (ANCHOR_ATOM, HANDOFF_ATOM, HOVER_ATOM, OFFER_ATOM,
+                           PARK_ATOM, PARK_REQUEST, drag_log)
 
 
 def request_hover(token, window, serial, box, *, locate=False, released=False, epoch=None):
@@ -23,7 +24,7 @@ def request_hover(token, window, serial, box, *, locate=False, released=False, e
         if response.status != 200:
             return None
         result = json.loads(response.read(1024))
-        return result.get("target") if locate else result.get("ok")
+        return result.get("target") or (not locate and result.get("ok"))
     finally:
         conn.close()
 
@@ -70,7 +71,16 @@ def hover_chat(session, token, hover, *, locate=False, released=False, epoch=Non
                     reason = "button-up"
                 elif (not released and (pointer.root_x, pointer.root_y) != self.anchor
                       and not (x <= pointer.root_x < x + width and y <= pointer.root_y < y + height)):
-                    reason = "left-row"
+                    # The new pane may be visible just before AT-SPI publishes
+                    # its selection. Permit leaving to the right only after
+                    # the verified row has actually received its action.
+                    if not getattr(self, "local_selected", False):
+                        reason = "left-row"
+                    else:
+                        geom = target.get_geometry()
+                        if pointer.root_x >= geom.x + geom.width:
+                            return False
+                        reason = "left-row"
                 elif locate and time.monotonic() - started >= 2.2:
                     reason = "resolve-timeout"
                 else:
@@ -178,28 +188,27 @@ def _rail_at(conn, rail, point):
     return 0 <= local.x < box.width and 0 <= local.y < box.height
 
 
-def _wechat_row_event(conn, rail, main, pid, point, stamp, recheck, trace):
+def _wechat_row_event(conn, rail, main, pid, point, stamp, recheck, trace, *, parked=False):
     """Select a native Qt row without injecting a system-wide mouse event.
 
-    This is only for an external drag. The source must never receive these
-    events, including through Qt's application-wide drag filter. Neither
-    the real pointer grab nor the browser's card sees a button transition.
+    Allow only an external drag or an acknowledged upstream Drop. A live
+    same-process Qt drag filter would consume the release and end the drag.
     """
     from Xlib import X, protocol
     from Xlib.ext import res
     root = conn.screen().root
     owner = conn.get_selection_owner(conn.intern_atom("XdndSelection"))
-    if not owner or ((owner.id ^ main.id) & ~conn.display.info.resource_id_mask) == 0:
-        trace("row-local-source")
+    if not owner:
         return False
-    try:
-        ids = conn.res_query_client_ids([{"client": owner.id, "mask": res.LocalClientPIDMask}]).ids
-        pids = {int(entry.value[0]) for entry in ids if entry.spec.mask == res.LocalClientPIDMask and entry.value}
-    except Exception:
-        pids = set()
-    if len(pids) != 1 or min(pids) <= 0 or pid in pids:
-        trace("row-source-unverified")
-        return False
+    if not parked:
+        try:
+            ids = conn.res_query_client_ids([{"client": owner.id, "mask": res.LocalClientPIDMask}]).ids
+            pids = {int(entry.value[0]) for entry in ids if entry.spec.mask == res.LocalClientPIDMask and entry.value}
+        except Exception:
+            pids = set()
+        if len(pids) != 1 or min(pids) <= 0 or pid in pids:
+            trace("row-source-unverified")
+            return False
     x, y = point
     local = main.translate_coords(root, x, y)
     bounds = main.get_geometry()
@@ -218,6 +227,48 @@ def _wechat_row_event(conn, rail, main, pid, point, stamp, recheck, trace):
     conn.flush()
     trace("row-window-event")
     return True
+
+
+def _park_local_drag(conn, rail, main, stamp, valid, intent):
+    """Ask Qt to finish its drag loop on the rail, keeping its data transaction open."""
+    from Xlib import X, Xatom, protocol
+    root = conn.screen().root
+    owner = conn.get_selection_owner(conn.intern_atom("XdndSelection"))
+    if not owner:
+        return False
+
+    def values(name):
+        item = rail.get_property(conn.intern_atom(name), Xatom.CARDINAL, 0, 3)
+        return tuple(item.value) if item and item.format == 32 and not item.bytes_after else ()
+
+    if values(PARK_ATOM) == (owner.id,):
+        return True
+    # The input driver keeps Button1 held during an immediate release too.
+    # Use the same path for both cases, without starting a second Qt drag.
+    key = values(HOVER_ATOM)
+    mouse = root.query_pointer()
+    at = mouse.root_x, mouse.root_y
+    if (len(key) != 2 or key[1] != owner.id or values("_AXI_CHAT_READY") != (*key, 1)
+            or not _rail_at(conn, rail, at) or not valid()):
+        return False
+    local = main.translate_coords(root, *at)
+    # No XTest release. Qt receives its own release while its current
+    # XDND target is still the rail. Only a matching XdndDrop can arm
+    # the continued physical gesture. Qt remains the selection owner.
+    rail.change_property(conn.intern_atom(PARK_REQUEST), Xatom.CARDINAL, 32, [*key, main.id])
+    main.send_event(protocol.event.ButtonRelease(
+        window=main.id, root=root.id, child=X.NONE, detail=1, same_screen=1,
+        root_x=at[0], root_y=at[1], event_x=local.x, event_y=local.y,
+        state=X.Button1Mask, time=stamp), event_mask=0, propagate=False)
+    conn.flush()
+    intent.trace("local-request")
+    until = time.monotonic() + .35
+    while time.monotonic() < until and valid():
+        if values(PARK_ATOM) == (owner.id,):
+            return True
+        time.sleep(.012)
+    intent.trace("local-not-acknowledged")
+    return False
 
 
 @contextmanager
@@ -255,6 +306,24 @@ def _native_hover(conn, rail, pid, xid, point, intent):
         yield None
         return
     version, stamp, *types = offer
+    owner = conn.get_selection_owner(conn.intern_atom("XdndSelection"))
+    if owner and ((owner.id ^ xid) & ~conn.display.info.resource_id_mask) == 0:
+        # Sending a second XdndEnter to the dragging Qt connection would
+        # overwrite its own current target and prevent even a normal Drop.
+        if not _park_local_drag(conn, rail, main, stamp, valid, intent):
+            yield None
+            return
+        def select_local(recheck):
+            if not getattr(intent, "local_selected", False):
+                def current():
+                    parked = rail.get_property(conn.intern_atom(PARK_ATOM), Xatom.CARDINAL, 0, 1)
+                    return (parked and tuple(parked.value) == (owner.id,) and recheck() and valid())
+                if not _wechat_row_event(conn, rail, main, pid, point, stamp, current, intent.trace, parked=True):
+                    return False
+                intent.local_selected = True
+            return valid()
+        yield select_local
+        return
     reply = root.create_window(0, 0, 1, 1, 0, 0, X.InputOnly, X.CopyFromParent,
                                event_mask=X.PropertyChangeMask)
 
@@ -369,7 +438,7 @@ def _drop_window(conn, main, x, y, aware):
     return None
 
 
-def relay_drop(token, rail, serial, box, owner, version, types, stamp, valid):
+def relay_drop(token, rail, serial, box, owner, version, types, stamp, valid, *, expected_epoch=None):
     """Forward only XDND control messages. The editor asks the original owner for data.
 
     The user has already released on the rail. Keep the upstream transaction
@@ -412,7 +481,7 @@ def relay_drop(token, rail, serial, box, owner, version, types, stamp, valid):
             return result("source-changed")
         before = root.query_pointer()
         origin = before.root_x, before.root_y
-        dest = request_hover(token, rail, serial, box, locate=True, released=True)
+        dest = request_hover(token, rail, serial, box, locate=True, released=True, epoch=expected_epoch)
         if not dest or not live():
             return result("unconfirmed-chat")
         main = conn.create_resource_object("window", dest["xid"])

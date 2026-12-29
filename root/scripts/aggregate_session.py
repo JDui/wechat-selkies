@@ -1194,6 +1194,14 @@ class AggregateSession:
             guard.xid = source.identity[1]
             guard.trace = getattr(intent, "trace", lambda *args, **kwargs: None)
             guard.native_hover = getattr(intent, "native_hover", None)
+        elif app == "wechat":
+            # Keep a single failure breadcrumb, not chat names or successful
+            # click traffic. A pre-dispatch refusal differs from a late pane.
+            started = time.monotonic()
+            stages = []
+            def record(stage, **_):
+                stages.append(stage)
+            guard.trace = record
         guard.previous_page = source.opened_page
         if group:
             guard.scope = group
@@ -1330,6 +1338,10 @@ class AggregateSession:
         if intent.is_set():
             return "interrupted"
         if not ok:
+            if app == "wechat" and not getattr(intent, "drop", False):
+                elapsed = round((time.monotonic() - started) * 1000)
+                print("[aggregate] wechat-open", "steps=" + ",".join(stages[-4:] or ["window-unverified"]),
+                      "ms=" + str(elapsed), flush=True)
             self._request_scan(live, force=True)
         return "" if ok else "open_failed"
 
