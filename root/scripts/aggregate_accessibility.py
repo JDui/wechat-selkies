@@ -1064,6 +1064,7 @@ def _click(pid, point, recheck):
     conn = display.Display()
     root = conn.screen().root
     x, y = point
+    trace = getattr(recheck, "trace", lambda *args, **kwargs: None)
     # LockMask and Mod2Mask are Caps Lock and Num Lock on the desktop image.
     blocked = (X.Button1Mask | X.Button2Mask | X.Button3Mask | X.Button4Mask | X.Button5Mask |
                X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod3Mask | X.Mod4Mask | X.Mod5Mask)
@@ -1098,18 +1099,28 @@ def _click(pid, point, recheck):
     try:
         # Do the expensive live accessibility hit test *before* warping.
         # Never park the physical pointer over a row during a D-Bus round trip.
-        if root.query_pointer().mask & blocked or not hit() or not recheck():
+        if root.query_pointer().mask & blocked:
+            trace("click-input-busy")
+            return False
+        if not hit():
+            trace("click-window-covered")
+            return False
+        if not recheck():
+            trace("click-row-changed")
             return False
         initial = root.query_pointer()
         if initial.mask & blocked:
+            trace("click-input-changed")
             return False
         xtest.fake_input(conn, X.MotionNotify, root=root, x=x, y=y)
         released = False
         try:
             if not hit():
+                trace("click-window-changed")
                 return False
             now = root.query_pointer()
             if now.mask & blocked or (now.root_x, now.root_y) != point:
+                trace("click-pointer-changed")
                 return False
             xtest.fake_input(conn, X.ButtonPress, 1)
             xtest.fake_input(conn, X.ButtonRelease, 1)
@@ -1834,6 +1845,18 @@ class AccessibleChats:
                     if _select_drag_row(tree, listing, item, validated, position):
                         trace("row-selection")
                         return True
+                    # Some WeChat delegates publish a real open action but no
+                    # Selection interface. Never use Toggle (which can merely
+                    # highlight or deselect a cell), a menu or an ancestor.
+                    if app == "wechat" and not scope and tree.supports(item, _ACTION):
+                        index = _open_action(tree, item, True)
+                        if index is not None:
+                            if not validated():
+                                return False
+                            ack = tree.call(item, _ACTION, "DoAction", "(i)", (index,))
+                            trace("wechat-action", ack=int(bool(ack)))
+                            if ack:
+                                return True
                     native = getattr(guard, "native_hover", None)
                     if not native or app != "wechat" or scope:
                         trace("no-selection-interface")
@@ -1846,7 +1869,10 @@ class AccessibleChats:
                     return bool(native_poll)
 
                 if point:
-                    if not _click(pid, point, lambda: recheck(point)):
+                    def check_point():
+                        return recheck(point)
+                    check_point.trace = trace
+                    if not _click(pid, point, check_point):
                         trace("click-blocked")
                         return False
                     trace("row-clicked")
@@ -1855,7 +1881,7 @@ class AccessibleChats:
                     if hasattr(guard, "dispatched"):
                         guard.dispatched()
                 elif app == "qq" and tree.supports(item, _ACTION):
-                    # Never call Action.DoAction on WeChat custom Qt delegates.
+                    # Ordinary pointer-free navigation here is QQ-specific.
                     index = _open_action(tree, item, hover)
                     if index is not None:
                         if not validated():

@@ -10,6 +10,7 @@ import os
 import select
 import stat
 import sys
+import threading
 import time
 from urllib.parse import unquote, urlsplit
 
@@ -89,6 +90,83 @@ def drag_log(serial, mode, stage, **metrics):
     fields = " ".join(f"{key}={value}" for key, value in metrics.items())
     print(f"[aggregate-drag] {time.strftime('%H:%M:%S')} visit={serial} mode={mode} stage={stage} {fields}",
           flush=True, file=sys.stderr)
+
+
+def _watch_landing(serial, source, main):
+    """Briefly observe XDND replies to this source only. No input or selection data."""
+    from Xlib import X, display
+    from Xlib.ext import record
+    from Xlib.protocol import rq
+
+    control = stream = stop = context = None
+    try:
+        control = display.Display()
+        if not control.has_extension("RECORD"):
+            drag_log(serial, "native", "no-receipts")
+            return
+        mask = ~control.display.info.resource_id_mask
+        client = source & mask
+        if not client:
+            return
+        stream = display.Display()
+        status = control.intern_atom("XdndStatus")
+        finished = control.intern_atom("XdndFinished")
+        last = None
+        seen = False
+
+        def reply(packet):
+            nonlocal last, seen
+            if seen or packet.category != record.FromServer or packet.client_swapped:
+                return
+            data = packet.data
+            while len(data) >= 32:
+                event, data = rq.EventField(None).parse_binary_value(data, stream.display, None, None)
+                if (event.type != X.ClientMessage or event.window.id != source
+                        or event.client_type not in (status, finished) or event.data[0] != 32):
+                    continue
+                words = event.data[1]
+                if (words[0] ^ main) & mask:
+                    continue
+                accepted = words[1] & 1
+                if event.client_type == finished:
+                    drag_log(serial, "native", "finished", accepted=accepted)
+                    seen = True
+                    stop.cancel()
+                    disable()
+                    return
+                elif last != accepted:
+                    last = accepted
+                    drag_log(serial, "native", "editor-status", accepted=accepted)
+
+        # Filter by client and event type at the server. This context has a
+        # fixed lifetime and is never enabled during idle or manual dragging.
+        request = dict(core_requests=(0, 0), core_replies=(0, 0), ext_requests=(0, 0, 0, 0),
+                       ext_replies=(0, 0, 0, 0), delivered_events=(X.ClientMessage, X.ClientMessage),
+                       device_events=(0, 0), errors=(0, 0), client_started=False, client_died=False)
+        context = control.record_create_context(0, [client], [request])
+        control.sync()
+
+        def disable():
+            control.record_disable_context(context)
+            control.flush()
+
+        stop = threading.Timer(1.8, disable)
+        stop.start()
+        stream.record_enable_context(context, reply)
+        if not seen:
+            drag_log(serial, "native", "finish-unobserved", status=int(last is not None))
+    except Exception as exc:
+        drag_log(serial, "native", "receipt-unavailable", error=type(exc).__name__)
+    finally:
+        if stop:
+            stop.cancel()
+            stop.join()
+        if stream:
+            stream.close()
+        if control:
+            if context:
+                control.record_free_context(context)
+            control.close()
 
 
 class Hover:
@@ -177,7 +255,8 @@ def run(manager):
     hover_id = 0
     release_atom = connection.intern_atom("_AXI_CHAT_RELEASE")
     ready_atom = connection.intern_atom("_AXI_CHAT_READY")
-    landing = None
+    landing = dwell = None
+    fallback_ready = False
 
     def route_point(px, py):
         # Qt may query the real cursor while processing dragMove. Only
@@ -190,11 +269,12 @@ def run(manager):
         return px, py
 
     def cancel_hover():
-        nonlocal landing
+        nonlocal landing, dwell, fallback_ready
         if hover.token:
             drag_log(hover_id, "rail", "leave", ms=round((time.monotonic() - entered) * 1000),
                      pending=int(landing is not None))
-            landing = None
+            landing = dwell = None
+            fallback_ready = False
             target.delete_property(hover_atom)
             target.delete_property(anchor_atom)
             target.delete_property(offer_atom)
@@ -320,6 +400,7 @@ def run(manager):
                             reset("leave")
                         elif kind == atoms["XdndDrop"]:
                             captured = hover.token
+                            allow_handoff = fallback_ready
                             released = root.query_pointer()
                             drop_point = route_point(released.root_x, released.root_y)
                             cancel_hover()
@@ -332,7 +413,7 @@ def run(manager):
                                                          atoms["AXI_XDND_PROBE_DATA"], data[2])
                                 connection.flush()
                                 emit("drop")
-                            elif ok and captured == route and not released.mask & X.Button1Mask:
+                            elif ok and allow_handoff and captured == route and not released.mask & X.Button1Mask:
                                 # The source waits for Finished. Uncover the real list
                                 # before normal navigation (the physical grab is over).
                                 from aggregate_forward import relay_drop
@@ -340,6 +421,11 @@ def run(manager):
                                 armed = False
                                 release_grace = 0
                                 target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
+                                # A mapped InputOnly window can still be reported
+                                # by XTranslateCoordinates with an empty input
+                                # shape. Keep its XID for Finished, not its slot
+                                # above the native row during fallback navigation.
+                                target.unmap()
                                 target.change_property(handoff_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
                                 connection.sync()
                                 drag_log(hover_id, "handoff", "drop", formats=len(offers))
@@ -352,6 +438,7 @@ def run(manager):
                                     stage = "handoff-error"
                                 finally:
                                     target.delete_property(handoff_atom)
+                                    target.map()
                                 success = stage == "finished"
                                 send("XdndFinished", [target.id, int(success), atoms["XdndActionCopy"] if success else 0, 0, 0])
                                 if not success:
@@ -401,23 +488,46 @@ def run(manager):
                     connection.flush()
                 key = (hover_id, drag_owner.id)
                 if landing is None:
-                    request = target.get_property(release_atom, Xatom.CARDINAL, 0, 4, delete=True)
+                    request = target.get_property(release_atom, Xatom.CARDINAL, 0, 6, delete=True)
+                    at = pointer.root_x, pointer.root_y
                     if (request and request.format == 32 and not request.bytes_after
-                            and tuple(request.value) == (*key, pointer.root_x, pointer.root_y)):
+                            and len(request.value) in (4, 6) and tuple(request.value[:2]) == key
+                            and (at == tuple(request.value[4:6])
+                                 or tuple(request.value[2:4]) in (at, route_point(*at)))):
                         # Local button-up arrived. X Button1 remains down until
                         # the driver moves to the verified pane or times out.
                         drag_log(hover_id, "release", "request", ms=round((now - entered) * 1000))
-                        landing = manager.hover(drag_lease, route, target.id, hover_id, locate=True)
+                        fallback_ready = False
+                        # Selection can already be underway with the pointer
+                        # temporarily aligned to WeChat's original list. Join
+                        # that visit rather than activating the row twice.
+                        if dwell is not None:
+                            landing = dwell
+                        else:
+                            landing = manager.hover(drag_lease, route, target.id, hover_id, locate=True)
                     elif fired:
                         drag_log(hover_id, "dwell", "request", ms=round((now - entered) * 1000))
-                        manager.hover(drag_lease, route, target.id, hover_id)
+                        dwell = manager.hover(drag_lease, route, target.id, hover_id)
+                if landing is not None and landing is dwell and dwell.done() and dwell.result():
+                    landing = manager.hover(drag_lease, route, target.id, hover_id, locate=True)
                 if landing is not None and landing.done():
                     dest = landing.result()
                     response = list(key)
                     if (dest and connection.get_selection_owner(atoms["XdndSelection"]) == drag_owner
                             and all(type(n) is int and 0 < n < 32768 for n in dest["point"])):
                         response.extend([dest["xid"], dest["pid"], *dest["point"]])
-                    drag_log(hover_id, "release", "driver-reply", ready=int(len(response) == 6))
+                        threading.Thread(target=_watch_landing, name="xdnd-receipt", daemon=True,
+                                         args=(hover_id, source.id, dest["xid"])).start()
+                    elif not dest and accepted and manager.destination(drag_lease, *route_point(
+                            pointer.root_x, pointer.root_y)) == route:
+                        # Only a failed held selection may fall back to an
+                        # actual COPY Drop here. Never retry a native landing.
+                        fallback_ready = True
+                        response.append(0)
+                    else:
+                        manager.event("handoff-failed", reason="unconfirmed-chat")
+                    drag_log(hover_id, "release", "driver-reply", ready=int(len(response) == 6),
+                             fallback=int(len(response) == 3))
                     target.change_property(ready_atom, Xatom.CARDINAL, 32, response)
                     connection.flush()
                     landing = None

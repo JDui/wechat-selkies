@@ -143,7 +143,8 @@ class HeldInputTests(unittest.IsolatedAsyncioTestCase):
             child=self.icon, mask=256, root_x=self.coords[0], root_y=self.coords[1])
         root.translate_coords.side_effect = lambda *args: Record(
             child=main if self.coords == (120, 190) else self.icon)
-        self.values = {"_AXI_CHAT_HOVER": (1, 54), "_AXI_CHAT_READY": (1, 54, 91, 25, 700, 540),
+        self.values = {"_AXI_CHAT_HOVER": (1, 54), "_AXI_CHAT_ANCHOR": (),
+                       "_AXI_CHAT_READY": (1, 54, 91, 25, 700, 540),
                        "_NET_ACTIVE_WINDOW": (91,), "_NET_WM_PID": (25,)}
         for win in (self.rail, main, root):
             win.get_property.side_effect = lambda atom, *args: Record(
@@ -156,15 +157,37 @@ class HeldInputTests(unittest.IsolatedAsyncioTestCase):
         self.driver = Record(xdisplay=self.conn, send_mouse=Mock(side_effect=motion))
 
     async def test_drag_icon_does_not_block_motion_and_driver_keeps_button_held(self):
-        await self.land(self.driver, self.rail, self.owner)
-        self.driver.send_mouse.assert_called_once_with("move", (700, 540))
+        self.assertEqual(await self.land(self.driver, self.rail, self.owner), (1, 1))
+        self.assertEqual([c.args[1] for c in self.driver.send_mouse.call_args_list],
+                         [(682, 540), (693, 540), (698, 540), (700, 540)])
         self.rail.change_property.assert_called_once_with("_AXI_CHAT_RELEASE", "CARDINAL", 32, [1, 54, 120, 190])
 
-    async def test_copy_release_allows_real_drop_without_early_warp(self):
+    async def test_copy_still_enters_editor_with_original_drag(self):
         self.values["_AXI_CHAT_READY"] = (1, 54, 1)
+        asyncio.get_running_loop().call_later(.03, self.values.update,
+                                              {"_AXI_CHAT_READY": (1, 54, 91, 25, 700, 540)})
+        self.assertEqual(await self.land(self.driver, self.rail, self.owner), (1, 1))
+        self.assertEqual(self.coords, (700, 540))
+        self.rail.change_property.assert_called_once()
+
+    async def test_copy_handoff_requires_explicit_failed_held_selection(self):
+        self.values["_AXI_CHAT_READY"] = (1, 54, 0)
         self.assertEqual(await self.land(self.driver, self.rail, self.owner), (1, 11))
         self.driver.send_mouse.assert_not_called()
-        self.rail.change_property.assert_not_called()
+        self.rail.change_property.assert_called_once()
+
+    async def test_release_during_native_alignment_accepts_only_same_visit_restoration(self):
+        self.coords = (135, 260)
+        self.values["_AXI_CHAT_ANCHOR"] = (1, 54, 135, 260, 120, 190)
+        self.rail.change_property.side_effect = lambda *args: setattr(self, "coords", (120, 190))
+        self.assertEqual(await self.land(self.driver, self.rail, self.owner), (1, 1))
+        self.assertEqual(self.coords, (700, 540))
+        self.assertEqual(self.rail.change_property.call_args.args[-1], [1, 54, 135, 260, 120, 190])
+        self.coords = (135, 260)
+        self.values["_AXI_CHAT_ANCHOR"] = (2, 54, 135, 260, 120, 190)
+        self.driver.send_mouse.reset_mock()
+        self.assertEqual(await self.land(self.driver, self.rail, self.owner), (1, 4))
+        self.driver.send_mouse.assert_not_called()
 
     async def test_changed_owner_or_foreground_cancels_before_motion(self):
         self.conn.get_selection_owner.return_value = Record(id=91)

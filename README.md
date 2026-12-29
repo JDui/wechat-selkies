@@ -14,7 +14,7 @@
 
 ![侧栏收起后，左侧保留会话头像和未读提醒，右侧显示完整的 QQ 群聊与引用消息](docs/images/aggregate-315-folded.png)
 
-> 两幅预览均使用 3.1.5 版聚合栏和模拟聊天画面。头像、昵称、群名、图片及消息均为虚构内容。当前源码为 `3.1.10`。[下载 3.1.5](https://github.com/JDui/wechat-selkies/releases/tag/v3.1.5) · [从源码构建](#构建-amd-镜像)
+> 两幅预览均使用 3.1.5 版聚合栏和模拟聊天画面。头像、昵称、群名、图片及消息均为虚构内容。当前源码为 `3.1.11`。[下载 3.1.5](https://github.com/JDui/wechat-selkies/releases/tag/v3.1.5) · [从源码构建](#构建-amd-镜像)
 
 ## 主要功能
 
@@ -74,6 +74,12 @@
 镜像默认启用 Linux AT-SPI 无障碍支持。设 `SELKIES_AGGREGATE_ACCESSIBILITY=false` 后重建容器可关闭新增支持，自动会话同步也将不可用。只在聚合期间扫描会话列表，索引保存在内存中，返回桌面即清空。连接同一桌面的浏览器会共享该列表。未验证真实登录后的覆盖范围。详见[会话覆盖与原生列表兜底](docs/features/aggregate-coverage.md)和[首版性能与兼容性记录](docs/features/aggregate-mode-validation.md)。
 
 ## 近期更新
+
+### 3.1.11（未发布）
+
+- 直接松在会话卡片上时，立刻走悬停切换的选中流程，保持原始拖拽进入目标输入框，在框内移动后只松手一次。手动悬停仍为 1.2 秒，切换完可以继续拖。
+- 微信未选中会话时，优先使用原生行的打开动作。外部应用拖入时，若微信已接收悬停事件却迟迟不切换，校验窗口、拖出进程和原生行后尝试定向选中。只有确认目标会话后才允许投放。
+- 仅在按住时无法选择会话且支持复制时，才尝试松手后转交。已经进入原生投放流程的内容不会再次转交。日志中的 `mode=native stage=finished accepted=1` 表示观察到了原生应用的成功回执。未观察到回执时不会重投。
 
 ### 3.1.10（未发布）
 
@@ -263,10 +269,10 @@ docker tag ghcr.io/jdui/wechat-selkies:3.1.5 wechat-selkies:3.1.5
 
 硬件编码与客户端解码效果取决于目标设备。详见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
-以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.10`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
+以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.11`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
 
 ```bash
-docker build -t wechat-selkies:3.1.10 .
+docker build -t wechat-selkies:3.1.11 .
 ```
 
 启动：
@@ -538,7 +544,7 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:3.1.10 .
+docker build -t wechat-selkies:3.1.11 .
 ```
 
 请使用支持 Dockerfile 1.19 的 BuildKit / buildx。默认镜像完整内置微信、QQ、输入与无障碍支持、字体、音视频组件和 AMD 驱动用户态库（AMD64）。普通启动无需补装这些组件。构建阶段只导出最终文件系统，微信、QQ 和字体独立分层，避免把旧版库、过期的包索引和编译环境带到 NAS。
@@ -547,7 +553,7 @@ docker build -t wechat-selkies:3.1.10 .
 
 - `TARGETPLATFORM` / `BUILDPLATFORM` 由 BuildKit 注入。未指定目标平台时按基础镜像架构选择微信和 QQ 安装包。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.10 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.11 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 默认构建从腾讯获取 QQ 3.2.36 的临时下载链接，按架构校验 SHA-256。若构建网络无法访问腾讯服务，可用 `QQ_LOCAL_URL` 指向已自行校验的同架构安装包。示例使用本地 HTTP 服务。
 
@@ -560,13 +566,13 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.10 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.11 .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-3.1.10-amd.tar wechat-selkies:3.1.10
+docker save -o wechat-selkies-3.1.11-amd.tar wechat-selkies:3.1.11
 ```
 
 仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ、字体安装和镜像精简脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。

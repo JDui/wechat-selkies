@@ -159,12 +159,73 @@ def _next_motion(point, status, offsets):
     return None
 
 
+def _rail_at(conn, rail, point):
+    """Allow only the rail or the current source's drag icon at the hotspot."""
+    from Xlib import X
+    root = conn.screen().root
+    hit = root.translate_coords(root, *point).child
+    if hit == rail:
+        return True
+    owner = conn.get_selection_owner(conn.intern_atom("XdndSelection"))
+    if not owner or not hit or (hit.id ^ owner.id) & ~conn.display.info.resource_id_mask:
+        return False
+    pointer = root.query_pointer()
+    if ((pointer.root_x, pointer.root_y) != point or not pointer.mask & X.Button1Mask
+            or not hit.get_attributes().override_redirect or rail.get_attributes().map_state != X.IsViewable):
+        return False
+    local = rail.translate_coords(root, *point)
+    box = rail.get_geometry()
+    return 0 <= local.x < box.width and 0 <= local.y < box.height
+
+
+def _wechat_row_event(conn, rail, main, pid, point, stamp, recheck, trace):
+    """Select a native Qt row without injecting a system-wide mouse event.
+
+    This is only for an external drag. The source must never receive these
+    events, including through Qt's application-wide drag filter. Neither
+    the real pointer grab nor the browser's card sees a button transition.
+    """
+    from Xlib import X, protocol
+    from Xlib.ext import res
+    root = conn.screen().root
+    owner = conn.get_selection_owner(conn.intern_atom("XdndSelection"))
+    if not owner or ((owner.id ^ main.id) & ~conn.display.info.resource_id_mask) == 0:
+        trace("row-local-source")
+        return False
+    try:
+        ids = conn.res_query_client_ids([{"client": owner.id, "mask": res.LocalClientPIDMask}]).ids
+        pids = {int(entry.value[0]) for entry in ids if entry.spec.mask == res.LocalClientPIDMask and entry.value}
+    except Exception:
+        pids = set()
+    if len(pids) != 1 or min(pids) <= 0 or pid in pids:
+        trace("row-source-unverified")
+        return False
+    x, y = point
+    local = main.translate_coords(root, x, y)
+    bounds = main.get_geometry()
+    if (not 0 <= local.x < bounds.width or not 0 <= local.y < bounds.height
+            or not _rail_at(conn, rail, point) or not recheck()):
+        trace("row-route-changed")
+        return False
+    # Direct delivery to the verified window owner only, at a single
+    # position. No XTest, motion, propagation, or keyboard shortcuts.
+    args = dict(window=main.id, root=root.id, child=X.NONE, detail=1, same_screen=1,
+                root_x=x, root_y=y, event_x=local.x, event_y=local.y)
+    press = protocol.event.ButtonPress(time=stamp, state=0, **args)
+    release = protocol.event.ButtonRelease(time=(stamp + 1) & 0xffffffff, state=X.Button1Mask, **args)
+    main.send_event(press, event_mask=0, propagate=False)
+    main.send_event(release, event_mask=0, propagate=False)
+    conn.flush()
+    trace("row-window-event")
+    return True
+
+
 @contextmanager
 def _native_hover(conn, rail, pid, xid, point, intent):
     """Relay a hover to a verified Qt row with no accessible selection.
 
     Use a private reply address so XdndStatus cannot confuse the real source.
-    No Drop, selection conversion or button event is sent to the list.
+    Never send a Drop to the list or request the original payload.
     The real cursor can only be aligned within the leased input shield.
     """
     from Xlib import X, Xatom, protocol
@@ -209,6 +270,7 @@ def _native_hover(conn, rail, pid, xid, point, intent):
     sent = 0
     status = None
     pending = False
+    tried_row = left = False
     offsets = iter((-4, 3, 0, -2, 1, 0))
     intervals = (0, .045, .105, .32, .64, .95)
 
@@ -221,7 +283,9 @@ def _native_hover(conn, rail, pid, xid, point, intent):
         sent += 1
 
     def poll(recheck):
-        nonlocal status, pending
+        nonlocal status, pending, tried_row, left
+        if left:
+            return valid()
         while conn.pending_events():
             event = conn.next_event()
             if (event.type == X.ClientMessage and event.client_type == atoms["XdndStatus"]
@@ -232,7 +296,24 @@ def _native_hover(conn, rail, pid, xid, point, intent):
                     intent.trace("native-status", accepted=flags & 1, motion=flags >> 1,
                                  quiet_w=data[3] >> 16, quiet_h=data[3] & 0xffff)
                 status, pending = (flags, data[2], data[3]), False
-        if not pending and sent < len(intervals) and time.monotonic() - started >= intervals[sent]:
+        elapsed = time.monotonic() - started
+        if not tried_row and elapsed >= .45:
+            # A positive XdndStatus only admits the file format. It does
+            # not mean the cold WeChat conversation was actually opened.
+            tried_row = True
+            if not valid() or not recheck():
+                return False
+            def still_current():
+                nonlocal left
+                if not recheck() or not valid():
+                    return False
+                send("XdndLeave", [0, 0, 0, 0])
+                left = True
+                return True
+            when = (stamp + round(elapsed * 1000)) & 0xffffffff
+            if _wechat_row_event(conn, rail, main, pid, point, when, still_current, intent.trace):
+                return True
+        if not pending and sent < len(intervals) and elapsed >= intervals[sent]:
             at = _next_motion(point, status, offsets)
             if at:
                 if not valid() or not recheck():
@@ -257,7 +338,8 @@ def _native_hover(conn, rail, pid, xid, point, intent):
         intent.trace("native-hover", formats=len(types))
         yield poll
     finally:
-        send("XdndLeave", [0, 0, 0, 0])
+        if not left:
+            send("XdndLeave", [0, 0, 0, 0])
         intent.restore()
         reply.destroy()
         conn.flush()

@@ -232,10 +232,8 @@ class Downloads:
                     dest = None
                 else:
                     self.dwell_state = "opened" if dest else "failed"
-                    if locate and not dest:
-                        self.phase = "error"
-                        self.error = "未能确认目标会话，已取消拖放"
-                        self.error_id = str(time.monotonic_ns())
+                    # The receiver still owns the physical release decision.
+                    # A COPY source may be able to select the chat after drop.
             drag_log(serial, mode, stage, ms=round((time.monotonic() - started) * 1000))
             result.set_result(dest)
 
