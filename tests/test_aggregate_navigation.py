@@ -180,6 +180,27 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(self.mode.open_drop(self.token, intent))
         self.assertFalse(self.clicks)
 
+    def test_completed_native_drop_opens_a_cold_wechat_chat_with_button_up(self):
+        intent = SimpleNamespace(hover=False, is_set=lambda: False, trace=Mock())
+        self.assertEqual(self.chosen, "")
+        self.assertTrue(self.mode.open_drop(self.token, intent))
+        self.assertEqual(len(self.clicks), 1)
+        self.assertIsNotNone(self.mode.drop_target(self.token, locate=True))
+        intent.trace.assert_any_call("row-clicked")
+
+    def test_drop_editor_hit_test_only_accepts_verified_editable_bounds(self):
+        tree = _Tree(None, None, None, None)
+        tree.rect = lambda p: {"frame": (0, 0, 1000, 800), "nav": (60, 0, 220, 800),
+                               "edit": (312, 685, 639, 80)}.get(p)
+        tree.call = Mock(side_effect=lambda path, *_: ("", "web" if path == "frame" else "edit"))
+        tree.role = lambda p: "document web" if p == "web" else "section"
+        tree.state = lambda p: _SHOWING | ((1 << 7) if p == "edit" else 0)
+        tree.belongs = Mock(return_value=True)
+        tree.label = Mock(side_effect=AssertionError("must not read the draft"))
+        self.assertEqual(tree.drop_editor("qq", "nav", "frame"), (312, 685, 639, 80))
+        tree.belongs.return_value = False
+        self.assertIsNone(tree.drop_editor("qq", "nav", "frame"))
+
     def test_release_always_rechecks_the_selected_chat(self):
         self.assertTrue(self.open()["ok"])
         self.assertTrue(self.mode.drop_target(self.token))

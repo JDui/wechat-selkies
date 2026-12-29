@@ -173,9 +173,10 @@
         var status = state.hover_state;
         var current = status === "opened" || highlighted.getAttribute("aria-pressed") === "true";
         if (!current && (status === "waiting" || status === "opening")) {
-          var remaining = status === "opening" ? 0 : Math.max(0, Math.min(1500, state.hover_ms ?? 1500));
+          var duration = state.hover_total_ms || 1200;
+          var remaining = status === "opening" ? 0 : Math.max(0, Math.min(duration, state.hover_ms ?? duration));
           highlighted.dataset.dwell = "1";
-          highlighted.style.setProperty("--dwell-progress", String(1 - remaining / 1500));
+          highlighted.style.setProperty("--dwell-progress", String(1 - remaining / duration));
         } else {
           delete highlighted.dataset.dwell;
           highlighted.style.removeProperty("--dwell-progress");

@@ -926,7 +926,7 @@ class AggregateSession:
         if self._locating:
             return "interrupted"
         if app in snapshot.get("hidden", ()) or snapshot.get("article"):
-            keep = {"keep_mapped": True} if getattr(intent, "hover", False) and "covered" in snapshot else {}
+            keep = {"keep_mapped": True} if getattr(intent, "drop", False) and "covered" in snapshot else {}
             snapshot = self._apply(snapshot, app, focus=True, left_inset=self._inset(snapshot),
                                    native_width=source.width, **keep)
             if snapshot["active"] != app or identity(snapshot, app) != source.identity:
@@ -1099,7 +1099,7 @@ class AggregateSession:
         pid, _ = source.identity
         auxiliary = group and group.surface.xid
         hovering = getattr(intent, "hover", False)
-        if hovering and hasattr(intent, "trace"):
+        if getattr(intent, "drop", False) and hasattr(intent, "trace"):
             intent.trace("open", app=app, mounted=int(not item.get("supplemental")))
         if getattr(intent, "drop", False) and (
                 auxiliary or app in snapshot.get("fixed", ()) or item.get("collection")
@@ -1159,7 +1159,7 @@ class AggregateSession:
                     and frame[1] == now.get("top", 0) - trim and frame[3] == now["height"] + trim)
 
         # Iconifying the source can cancel a drag owned by that client.
-        keep_source = {"keep_mapped": True} if hovering and "covered" in snapshot else {}
+        keep_source = {"keep_mapped": True} if getattr(intent, "drop", False) and "covered" in snapshot else {}
         live = snapshot if auxiliary or aligned(snapshot) else self._apply(
             snapshot, app, focus=True, left_inset=navigation_width, native_width=source.width, **keep_source)
 
@@ -1190,7 +1190,7 @@ class AggregateSession:
         guard.position = position
         guard.focus_input = getattr(intent, "focus_input", False)
         guard.hover = hovering
-        if hovering:
+        if getattr(intent, "drop", False):
             guard.xid = source.identity[1]
             guard.trace = getattr(intent, "trace", lambda *args, **kwargs: None)
             guard.native_hover = getattr(intent, "native_hover", None)

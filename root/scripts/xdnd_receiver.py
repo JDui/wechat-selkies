@@ -75,15 +75,13 @@ def map_rect(dock, surface, remote):
 
 
 HOVER_ATOM = "_AXI_CHAT_HOVER"
-DWELL_SECONDS = 1.5
+DWELL_SECONDS = 1.2
+HANDOFF_ATOM = "_AXI_CHAT_HANDOFF"
+ANCHOR_ATOM = "_AXI_CHAT_ANCHOR"
 OFFER_ATOM = "_AXI_CHAT_OFFER"
-# Only advertise formats actually offered by this drag. The original
-# source negotiates the full, unmodified list with the editor at release.
-HOVER_TYPES = ("text/uri-list", "image/png", "image/jpeg", "text/plain;charset=utf-8",
-               "UTF8_STRING", "text/plain")
 LAND_RESULTS = {1: "released-in-editor", 2: "visit-changed", 3: "no-destination",
                 4: "editor-blocked", 5: "motion-unconfirmed", 6: "driver-timeout",
-                7: "driver-error", 8: "button-up", 9: "rail-blocked", 10: "no-visit"}
+                7: "driver-error", 8: "button-up", 9: "rail-blocked", 10: "no-visit", 11: "rail-release"}
 
 
 def drag_log(serial, mode, stage, **metrics):
@@ -91,7 +89,6 @@ def drag_log(serial, mode, stage, **metrics):
     fields = " ".join(f"{key}={value}" for key, value in metrics.items())
     print(f"[aggregate-drag] {time.strftime('%H:%M:%S')} visit={serial} mode={mode} stage={stage} {fields}",
           flush=True, file=sys.stderr)
-
 
 
 class Hover:
@@ -126,7 +123,7 @@ def run(manager):
     atoms = {name: connection.intern_atom(name) for name in (
         "XdndAware", "XdndEnter", "XdndPosition", "XdndStatus", "XdndLeave",
         "XdndDrop", "XdndFinished", "XdndSelection", "XdndTypeList",
-        "XdndActionCopy", "XdndActionList", *HOVER_TYPES, "AXI_XDND_PROBE_DATA", "INCR")}
+        "XdndActionCopy", "XdndActionList", *OFFER_TYPES, "AXI_XDND_PROBE_DATA", "INCR")}
     x, y, width, height = rect
     target = root.create_window(x, y, width, height, 0, 0, X.InputOnly,
                                 X.CopyFromParent, override_redirect=True)
@@ -166,8 +163,10 @@ def run(manager):
     hover = Hover()
     hover_atom = connection.intern_atom(HOVER_ATOM)
     offer_atom = connection.intern_atom(OFFER_ATOM)
+    handoff_atom = connection.intern_atom(HANDOFF_ATOM)
+    anchor_atom = connection.intern_atom(ANCHOR_ATOM)
     outcome_atom = connection.intern_atom("_AXI_CHAT_RESULT")
-    formats = ()
+    offers = ()
     stamp = 0
     entered = 0
     # XQueryPointer can report the source's drag icon instead of the
@@ -180,6 +179,16 @@ def run(manager):
     ready_atom = connection.intern_atom("_AXI_CHAT_READY")
     landing = None
 
+    def route_point(px, py):
+        # Qt may query the real cursor while processing dragMove. Only
+        # translate the exact private anchor of this already-fired visit.
+        if hover.token and hover.due is None and drag_owner:
+            anchor = target.get_property(anchor_atom, Xatom.CARDINAL, 0, 6)
+            if (anchor and anchor.format == 32 and not anchor.bytes_after and len(anchor.value) == 6
+                    and tuple(anchor.value[:4]) == (hover_id, drag_owner.id, px, py)):
+                return tuple(anchor.value[4:])
+        return px, py
+
     def cancel_hover():
         nonlocal landing
         if hover.token:
@@ -187,6 +196,7 @@ def run(manager):
                      pending=int(landing is not None))
             landing = None
             target.delete_property(hover_atom)
+            target.delete_property(anchor_atom)
             target.delete_property(offer_atom)
             target.delete_property(release_atom)
             target.delete_property(ready_atom)
@@ -276,7 +286,7 @@ def run(manager):
                             prop = source.get_property(atoms["XdndTypeList"], Xatom.ATOM, 0, 256)
                             offers = list(prop.value) if prop and not prop.bytes_after else []
                         drag_owner = connection.get_selection_owner(atoms["XdndSelection"])
-                        formats = [atoms[n] for n in HOVER_TYPES if atoms[n] in offers][:3]
+                        offers = list(dict.fromkeys(a for a in offers if a))
                         offered = [n for n in OFFER_TYPES if source_version >= 3 and atoms[n] in offers]
                         route = mime = None
                         accepted = False
@@ -286,13 +296,21 @@ def run(manager):
                         if kind == atoms["XdndPosition"]:
                             stamp = data[3]
                             # Always ask for position updates; accept COPY only.
-                            route = manager.destination(drag_lease, data[2] >> 16, data[2] & 0xffff)
+                            point = route_point(data[2] >> 16, data[2] & 0xffff)
+                            route = manager.destination(drag_lease, *point)
                             mime = "text/uri-list" if route == "download" and offered else None
-                            accepted = bool(mime and drag_owner and accepts_copy(source, data[4], atoms))
+                            chat = bool(route and route != "download" and source_version >= 3 and offers)
+                            previous = accepted
+                            accepted = bool((mime or chat) and drag_owner and accepts_copy(source, data[4], atoms))
                             if route != hover.token:
                                 cancel_hover()
-                            # Request motion updates, but never invite a drop on
-                            # a row. The input driver lands it in the native pane.
+                            elif chat and accepted != previous:
+                                if accepted:
+                                    target.change_property(ready_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id, 1])
+                                else:
+                                    target.delete_property(ready_atom)
+                            # A native COPY can be handed off without ever taking
+                            # ownership or converting a format on the rail.
                             send("XdndStatus", [target.id, 3 if accepted else 2, 0, 0,
                                                 atoms["XdndActionCopy"] if accepted else 0])
                             deadline = time.monotonic() + 15
@@ -301,17 +319,44 @@ def run(manager):
                         elif kind == atoms["XdndLeave"]:
                             reset("leave")
                         elif kind == atoms["XdndDrop"]:
-                            cancel_hover()
+                            captured = hover.token
                             released = root.query_pointer()
-                            drop_point = released.root_x, released.root_y
-                            if (accepted and route == "download" and route == manager.destination(drag_lease, *drop_point)
-                                    and connection.get_selection_owner(atoms["XdndSelection"]) == drag_owner):
+                            drop_point = route_point(released.root_x, released.root_y)
+                            cancel_hover()
+                            ok = (accepted and route and route == manager.destination(drag_lease, *drop_point)
+                                  and connection.get_selection_owner(atoms["XdndSelection"]) == drag_owner)
+                            if ok and route == "download":
                                 awaiting_selection = True
                                 deadline = time.monotonic() + 3
                                 target.convert_selection(atoms["XdndSelection"], atoms[mime],
                                                          atoms["AXI_XDND_PROBE_DATA"], data[2])
                                 connection.flush()
                                 emit("drop")
+                            elif ok and captured == route and not released.mask & X.Button1Mask:
+                                # The source waits for Finished. Uncover the real list
+                                # before normal navigation (the physical grab is over).
+                                from aggregate_forward import relay_drop
+                                emit("drop")
+                                armed = False
+                                release_grace = 0
+                                target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
+                                target.change_property(handoff_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
+                                connection.sync()
+                                drag_log(hover_id, "handoff", "drop", formats=len(offers))
+                                try:
+                                    stage = relay_drop(route, target.id, hover_id, (*drop_point, 1, 1), drag_owner.id,
+                                                       source_version, offers, data[2] or stamp,
+                                                       lambda: manager.destination(drag_lease, *drop_point) == route)
+                                except Exception as exc:
+                                    drag_log(hover_id, "handoff", "error", error=type(exc).__name__)
+                                    stage = "handoff-error"
+                                finally:
+                                    target.delete_property(handoff_atom)
+                                success = stage == "finished"
+                                send("XdndFinished", [target.id, int(success), atoms["XdndActionCopy"] if success else 0, 0, 0])
+                                if not success:
+                                    manager.event("handoff-failed", reason=stage)
+                                reset("received" if success else "rejected")
                             else:
                                 send("XdndFinished", [target.id, 0, 0, 0, 0])
                                 reset("rejected")
@@ -338,7 +383,7 @@ def run(manager):
             # Recheck the physical button, owner and both leases every turn.
             if (source and source_version >= 3 and route and route != "download" and not awaiting_selection
                     and button_down and armed and owner and owner == drag_owner
-                    and manager.destination(drag_lease, pointer.root_x, pointer.root_y) == route):
+                    and manager.destination(drag_lease, *route_point(pointer.root_x, pointer.root_y)) == route):
                 now = time.monotonic()
                 deadline = now + 15
                 entering = hover.token != route
@@ -347,9 +392,12 @@ def run(manager):
                     manager.event("dwell", target=route, due=hover.due)
                     hover_id = (hover_id + 1) & 0xffffffff or 1
                     entered = now
-                    target.change_property(offer_atom, Xatom.CARDINAL, 32, [source_version, stamp, *formats])
+                    target.change_property(offer_atom, Xatom.CARDINAL, 32, [source_version, stamp, *offers])
                     target.change_property(hover_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id])
-                    drag_log(hover_id, "rail", "enter", formats=len(formats), uri=int(bool(offered)))
+                    if accepted:
+                        target.change_property(ready_atom, Xatom.CARDINAL, 32, [hover_id, drag_owner.id, 1])
+                    drag_log(hover_id, "rail", "enter", formats=len(offers), uri=int(bool(offered)),
+                             copy=int(accepted))
                     connection.flush()
                 key = (hover_id, drag_owner.id)
                 if landing is None:
@@ -374,7 +422,7 @@ def run(manager):
                     connection.flush()
                     landing = None
                     hover.due = None
-            elif hover.token:
+            elif hover.token and not (accepted and not button_down and time.monotonic() < release_grace):
                 cancel_hover()
             if source and (time.monotonic() > deadline or (not awaiting_selection and
                           not pointer.mask & X.Button1Mask and time.monotonic() > release_grace)):

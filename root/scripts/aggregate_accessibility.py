@@ -867,6 +867,45 @@ class _Tree:
             pending.extend((child, depth + 1, header) for child in self.children(path, 32))
         return None if pending or self.partial else False
 
+    def drop_editor(self, app, listing, frame):
+        """Resolve the editor below the toolbar, including nested web textboxes.
+
+        Hit testing only looks at the lower pane and never enumerates or reads
+        the message history, the accessible name or the contents of a draft.
+        """
+        outer, nav = self.rect(frame), self.rect(listing)
+        if not outer or not nav:
+            return None
+        x, y, w, h = outer
+        edge = nav[0] + nav[2]
+        if not x + 40 <= edge <= x + w - 160 or h < 270:
+            return None
+        px, py = (edge + x + w) // 2, y + h - 62
+        pane = (self._wechat_frame(listing, frame) if app == "wechat" else None) or frame
+        path, visited = pane, set()
+        for _ in range(14):
+            child = self.local(self.call(path, _COMPONENT, "GetAccessibleAtPoint", "(iiu)", (px, py, 0)))
+            if not child or child in visited or child in (listing, frame, pane):
+                break
+            visited.add(child)
+            role = self.role(child)
+            if role in ("password text", "dialog", "list", "table", "log", "menu", "push button"):
+                break
+            flags = self.state(child)
+            if flags & _DEFUNCT:
+                break
+            if flags & _SHOWING and flags & (1 << 7):
+                rect = self.rect(child)
+                if rect:
+                    left, top, width, height = rect
+                    if (edge - 8 <= left <= px < left + width <= x + w + 8
+                            and y + h * .45 <= top <= py < top + height <= y + h + 8
+                            and width >= (x + w - edge) * .35 and height >= 16
+                            and self.belongs(child, pane, 14) and self.rect(child) == rect):
+                        return rect
+            path = child
+        return None
+
     def composer(self, app, listing, frame):
         # Read structure and geometry only. Never read editor contents, click
         # guessed coordinates, traverse chat logs or change the user's draft.
@@ -1608,14 +1647,23 @@ class AccessibleChats:
                 tree.read_decorations = False
                 row = tree.row(app, item)
                 if row and locate_editor:
-                    tree.deadline = time.monotonic() + .16
+                    until = time.monotonic() + .20
                     tree.call_limit_ms = 40
+                    tree.deadline = until - .13
                     try:
-                        editor = tree.composer(app, listing, frame)
-                        if editor:
-                            row["composer"] = editor[1]
+                        bounds = tree.drop_editor(app, listing, frame)
                     except TimeoutError:
-                        pass
+                        bounds = None
+                    if bounds:
+                        row["composer"] = bounds
+                    else:
+                        tree.deadline = until
+                        try:
+                            editor = tree.composer(app, listing, frame)
+                            if editor:
+                                row["composer"] = editor[1]
+                        except TimeoutError:
+                            pass
                 return row
         return None
 
@@ -1756,8 +1804,8 @@ class AccessibleChats:
                         bounds = (0, bounds[1], bounds[0] + bounds[2], bounds[3])
                     return _point(current["rect"], bounds)
 
-                # The XDND grab belongs to the source. Never use XTest,
-                # warp the pointer or focus the editor during dwell.
+                # Only a completed rail drop may use regular navigation.
+                # Keep button state and editor focus untouched during dwell.
                 hover = getattr(guard, "hover", False)
                 point = None if hover else live_point(row)
                 if not hover and not point and tree.supports(item, _COMPONENT):
@@ -1799,7 +1847,9 @@ class AccessibleChats:
 
                 if point:
                     if not _click(pid, point, lambda: recheck(point)):
+                        trace("click-blocked")
                         return False
+                    trace("row-clicked")
                     # A second request may supersede this one while the
                     # native event is queued. It cannot undo a delivered click.
                     if hasattr(guard, "dispatched"):

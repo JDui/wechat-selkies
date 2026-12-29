@@ -4,16 +4,19 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 import json
 import os
+import select
 import time
 
-from xdnd_receiver import HOVER_ATOM, OFFER_ATOM, drag_log
+from xdnd_receiver import ANCHOR_ATOM, HANDOFF_ATOM, HOVER_ATOM, OFFER_ATOM, drag_log
 
 
-def request_hover(token, window, serial, box, *, locate=False):
+def request_hover(token, window, serial, box, *, locate=False, released=False, epoch=None):
     conn = HTTPConnection("127.0.0.1", int(os.environ.get("NOTIFICATION_BRIDGE_PORT", 38081)),
                           timeout=2.3 if locate else 6)
     try:
         payload = {"id": token, "hover": [window, serial, *box], "locate": locate}
+        if released:
+            payload.update(released=True, epoch=epoch)
         conn.request("POST", "/drop-target", body=json.dumps(payload),
                      headers={"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"})
         response = conn.getresponse()
@@ -25,14 +28,16 @@ def request_hover(token, window, serial, box, *, locate=False):
         conn.close()
 
 
-def hover_chat(session, token, hover, *, locate=False):
-    """Cancel queued navigation on leave, button-up, or a new drag."""
+def hover_chat(session, token, hover, *, locate=False, released=False, epoch=None):
+    """Only a native Drop receipt can switch to normal, button-up navigation."""
     from Xlib import X, Xatom, display
     if (not isinstance(hover, list) or len(hover) != 6 or any(type(v) is not int for v in hover)):
         return False
     xid, serial, x, y, width, height = hover
     started = time.monotonic()
-    mode = "release" if locate else "dwell"
+    if released and (not locate or (epoch is not None and type(epoch) is not int)):
+        return None
+    mode = "handoff" if released else "release" if locate else "dwell"
 
     def trace(stage, **counts):
         drag_log(serial, mode, stage, ms=round((time.monotonic() - started) * 1000), **counts)
@@ -41,12 +46,13 @@ def hover_chat(session, token, hover, *, locate=False):
     try:
         root = conn.screen().root
         target = conn.create_resource_object("window", xid)
-        atom = conn.intern_atom(HOVER_ATOM)
+        atom = conn.intern_atom(HANDOFF_ATOM if released else HOVER_ATOM)
         selection = conn.intern_atom("XdndSelection")
 
         class HeldDrag:
-            hover = True
+            hover = not released
             stopped = False
+            anchor = origin = None
 
             def is_set(self):
                 if self.stopped:
@@ -54,13 +60,16 @@ def hover_chat(session, token, hover, *, locate=False):
                 prop = target.get_property(atom, Xatom.CARDINAL, 0, 2)
                 pointer = root.query_pointer()
                 owner = conn.get_selection_owner(selection)
-                if not prop or len(prop.value) != 2 or prop.value[0] != serial:
+                if not prop or prop.bytes_after or len(prop.value) != 2 or prop.value[0] != serial:
                     reason = "visit-changed"
                 elif not owner or prop.value[1] != owner.id:
                     reason = "owner-changed"
-                elif not pointer.mask & X.Button1Mask:
+                elif released and pointer.mask & (X.Button1Mask | X.Button2Mask | X.Button3Mask):
+                    reason = "new-input"
+                elif not released and not pointer.mask & X.Button1Mask:
                     reason = "button-up"
-                elif not (x <= pointer.root_x < x + width and y <= pointer.root_y < y + height):
+                elif (not released and (pointer.root_x, pointer.root_y) != self.anchor
+                      and not (x <= pointer.root_x < x + width and y <= pointer.root_y < y + height)):
                     reason = "left-row"
                 elif locate and time.monotonic() - started >= 2.2:
                     reason = "resolve-timeout"
@@ -70,6 +79,46 @@ def hover_chat(session, token, hover, *, locate=False):
                 trace(reason)
                 return True
 
+            def align(self, point):
+                # The aggregate row and original Qt row need not be at the same
+                # height. Keep the real cursor under the *same* input shield.
+                # No press/release is generated and a user's next move wins.
+                if released or locate or self.is_set():
+                    return
+                px, py = point
+                geom = target.get_geometry()
+                if not (geom.x <= px < geom.x + geom.width and geom.y <= py < geom.y + geom.height):
+                    return
+                if root.translate_coords(root, px, py).child != target:
+                    trace("native-shield-covered")
+                    return
+                pointer = root.query_pointer()
+                origin = pointer.root_x, pointer.root_y
+                if not (x <= origin[0] < x + width and y <= origin[1] < y + height):
+                    return
+                self.origin, self.anchor = origin, point
+                key = target.get_property(atom, Xatom.CARDINAL, 0, 2)
+                now = root.query_pointer()
+                if (not key or len(key.value) != 2 or key.value[0] != serial
+                        or (now.root_x, now.root_y) != origin or self.is_set()):
+                    self.anchor = None
+                    return
+                target.change_property(conn.intern_atom(ANCHOR_ATOM), Xatom.CARDINAL, 32,
+                                       [*key.value, *point, *origin])
+                root.warp_pointer(*point)
+                conn.sync()
+                trace("native-aligned")
+
+            def restore(self):
+                if not self.anchor or self.is_set():
+                    return
+                pointer = root.query_pointer()
+                if (pointer.root_x, pointer.root_y) == self.anchor:
+                    root.warp_pointer(*self.origin)
+                target.delete_property(conn.intern_atom(ANCHOR_ATOM))
+                conn.flush()
+                self.anchor = None
+
         intent = HeldDrag()
         intent.trace = trace
         intent.native_hover = lambda pid, win, point: _native_hover(conn, target, pid, win, point, intent)
@@ -77,7 +126,10 @@ def hover_chat(session, token, hover, *, locate=False):
             return None
         # A release can race an in-flight dwell. Resolve the already-open
         # conversation first, so it never receives a second activation.
-        dest = session.drop_target(token, locate=locate, trace=trace)
+        dest = session.drop_target(token, locate=locate and epoch is None, trace=trace)
+        if released and epoch is not None:
+            # The final check can never re-open or re-target a changed chat.
+            return dest if dest and dest["epoch"] == epoch and not intent.is_set() else None
         if not dest and not intent.is_set() and session.open_drop(token, intent):
             dest = session.drop_target(token, locate=locate, trace=trace)
         if dest and not intent.is_set():
@@ -92,23 +144,38 @@ def hover_chat(session, token, hover, *, locate=False):
         conn.close()
 
 
+def _next_motion(point, status, offsets):
+    """Bit 1 requests all motion; otherwise only the reported rectangle is quiet."""
+    x, y = point
+    flags, origin, size = status
+    left, top = origin >> 16, origin & 0xffff
+    width, height = size >> 16, size & 0xffff
+    for offset in offsets:
+        px = x + offset
+        if not 0 <= px < 32768:
+            continue
+        if flags & 2 or not (left <= px < left + width and top <= y < top + height):
+            return px, y
+    return None
+
+
 @contextmanager
 def _native_hover(conn, rail, pid, xid, point, intent):
     """Relay a hover to a verified Qt row with no accessible selection.
 
     Use a private reply address so XdndStatus cannot confuse the real source.
-    There is no Drop, selection conversion/ownership, mouse press or motion
-    here. Only the original gesture can place content in a verified editor.
+    No Drop, selection conversion or button event is sent to the list.
+    The real cursor can only be aligned within the leased input shield.
     """
     from Xlib import X, Xatom, protocol
     root = conn.screen().root
     main = conn.create_resource_object("window", xid)
     atoms = {k: conn.intern_atom(k) for k in (
         "_NET_ACTIVE_WINDOW", "_NET_WM_PID", "XdndAware", "XdndEnter", "XdndPosition",
-        "XdndLeave", "XdndActionCopy", "XdndStatus", OFFER_ATOM)}
+        "XdndLeave", "XdndActionCopy", "XdndActionList", "XdndTypeList", "XdndStatus", OFFER_ATOM)}
 
     def prop(win, name, kind):
-        data = win.get_property(atoms[name], kind, 0, 5)
+        data = win.get_property(atoms[name], kind, 0, 258 if name == OFFER_ATOM else 1)
         return tuple(data.value) if data and data.format == 32 and not data.bytes_after else ()
 
     def valid():
@@ -122,48 +189,223 @@ def _native_hover(conn, rail, pid, xid, point, intent):
         yield None
         return
     x, y = point
-    if not (0 <= x < 32768 and 0 <= y < 32768):
+    if not (4 <= x < 32765 and 0 <= y < 32768):
         intent.trace("row-offscreen")
         yield None
         return
     version, stamp, *types = offer
-    reply = root.create_window(0, 0, 1, 1, 0, 0, X.InputOnly, X.CopyFromParent)
+    reply = root.create_window(0, 0, 1, 1, 0, 0, X.InputOnly, X.CopyFromParent,
+                               event_mask=X.PropertyChangeMask)
 
     def send(kind, data):
         main.send_event(protocol.event.ClientMessage(
             window=xid, client_type=atoms[kind], data=(32, [reply.id, *data])), event_mask=0)
         conn.flush()
 
-    position = [0, (x << 16) | y, stamp, atoms["XdndActionCopy"]]
-    last = None
-    pending = True
-    sent = time.monotonic()
+    # Qt often returns accepted=1 with the motion bit clear and a tiny
+    # answer rectangle. It still needs a transition *outside* that rectangle.
+    # All samples stay in the verified centre of a row at least 24 px wide.
+    started = time.monotonic()
+    sent = 0
+    status = None
+    pending = False
+    offsets = iter((-4, 3, 0, -2, 1, 0))
+    intervals = (0, .045, .105, .32, .64, .95)
+
+    def position(at):
+        nonlocal sent, pending
+        px, py = at
+        event_time = (stamp + round(1000 * (time.monotonic() - started))) & 0xffffffff if stamp else 0
+        send("XdndPosition", [0, (px << 16) | py, event_time, atoms["XdndActionCopy"]])
+        pending = True
+        sent += 1
 
     def poll(recheck):
-        nonlocal last, pending, sent
+        nonlocal status, pending
         while conn.pending_events():
             event = conn.next_event()
             if (event.type == X.ClientMessage and event.client_type == atoms["XdndStatus"]
                     and event.window == reply and event.data[0] == 32 and event.data[1][0] == xid):
-                flags = event.data[1][1] & 3
-                if flags != last:
-                    intent.trace("native-status", accepted=flags & 1, motion=flags >> 1)
-                last, pending = flags, False
-        if not pending and last & 2 and time.monotonic() - sent >= .12:
-            if not valid() or not recheck():
-                return False
-            send("XdndPosition", position)
-            pending, sent = True, time.monotonic()
+                data = event.data[1]
+                flags = data[1] & 3
+                if not status or flags != status[0]:
+                    intent.trace("native-status", accepted=flags & 1, motion=flags >> 1,
+                                 quiet_w=data[3] >> 16, quiet_h=data[3] & 0xffff)
+                status, pending = (flags, data[2], data[3]), False
+        if not pending and sent < len(intervals) and time.monotonic() - started >= intervals[sent]:
+            at = _next_motion(point, status, offsets)
+            if at:
+                if not valid() or not recheck():
+                    return False
+                position(at)
         return True
 
     try:
-        send("XdndEnter", [min(5, version, aware[0]) << 24, *(types + [0, 0])[:3]])
-        send("XdndPosition", position)
-        intent.trace("native-hover")
+        intent.align(point)
+        reply.change_property(atoms["XdndActionList"], Xatom.ATOM, 32, [atoms["XdndActionCopy"]])
+        # The rail entry can be over a second old. Start native motion on
+        # the X server's clock, never a wall clock or the original Drop time.
+        conn.sync()
+        while conn.pending_events():
+            event = conn.next_event()
+            if event.type == X.PropertyNotify and event.atom == atoms["XdndActionList"]:
+                stamp, started = event.time, time.monotonic()
+        if len(types) > 3:
+            reply.change_property(atoms["XdndTypeList"], Xatom.ATOM, 32, types)
+        send("XdndEnter", [(min(5, version, aware[0]) << 24) | int(len(types) > 3), *(types + [0, 0])[:3]])
+        position((x + next(offsets), y))
+        intent.trace("native-hover", formats=len(types))
         yield poll
     finally:
         send("XdndLeave", [0, 0, 0, 0])
+        intent.restore()
         reply.destroy()
         conn.flush()
-        if last is None:
-            intent.trace("native-no-status")
+        intent.trace("native-leave", positions=sent, acknowledged=int(status is not None))
+
+
+def _drop_window(conn, main, x, y, aware):
+    """Resolve the deepest native receiver at an unobstructed composer point."""
+    from Xlib import X
+    root = conn.screen().root
+    win = root
+    inside = False
+    result = None
+    for _ in range(16):
+        win = win.translate_coords(root, x, y).child
+        if not win:
+            return result
+        if win == main:
+            inside = True
+        if not inside:
+            continue
+        if (win.id ^ main.id) & ~conn.display.info.resource_id_mask:
+            return None
+        prop = win.get_property(aware, X.AnyPropertyType, 0, 1)
+        if prop and prop.format == 32 and len(prop.value) and prop.value[0] >= 3:
+            result = win, min(5, prop.value[0])
+    return None
+
+
+def relay_drop(token, rail, serial, box, owner, version, types, stamp, valid):
+    """Forward only XDND control messages. The editor asks the original owner for data.
+
+    The user has already released on the rail. Keep the upstream transaction
+    open until the selected editor replies, and never replay a Drop on timeout.
+    """
+    from Xlib import X, Xatom, display, protocol
+    conn = display.Display()
+    root = conn.screen().root
+    started = time.monotonic()
+    sender = restore = None
+    entered = dropped = False
+    atoms = {name: conn.intern_atom(name) for name in (
+        "XdndAware", "XdndEnter", "XdndPosition", "XdndStatus", "XdndTypeList", "XdndActionList",
+        "XdndDrop", "XdndFinished", "XdndLeave", "XdndSelection", "XdndActionCopy",
+        "_NET_ACTIVE_WINDOW", "_NET_WM_PID")}
+    copy = atoms["XdndActionCopy"]
+
+    def result(stage):
+        drag_log(serial, "handoff", stage, ms=round((time.monotonic() - started) * 1000))
+        return stage
+
+    def live():
+        selection = conn.get_selection_owner(atoms["XdndSelection"])
+        return (selection and selection.id == owner and valid()
+                and not root.query_pointer().mask & (X.Button1Mask | X.Button2Mask | X.Button3Mask))
+
+    def focused():
+        focus = root.get_property(atoms["_NET_ACTIVE_WINDOW"], Xatom.WINDOW, 0, 1)
+        pid = main.get_property(atoms["_NET_WM_PID"], Xatom.CARDINAL, 0, 1)
+        return (focus and tuple(focus.value) == (main.id,) and pid and tuple(pid.value) == (dest["pid"],))
+
+    def send(kind, *data):
+        words = [sender.id, *data] + [0] * (4 - len(data))
+        target.send_event(protocol.event.ClientMessage(
+            window=target.id, client_type=atoms[kind], data=(32, words)), event_mask=0)
+        conn.flush()
+
+    try:
+        if not types or not live():
+            return result("source-changed")
+        before = root.query_pointer()
+        origin = before.root_x, before.root_y
+        dest = request_hover(token, rail, serial, box, locate=True, released=True)
+        if not dest or not live():
+            return result("unconfirmed-chat")
+        main = conn.create_resource_object("window", dest["xid"])
+        x, y = dest["point"]
+        if not (0 < x < 32768 and 0 < y < 32768 and focused()):
+            return result("window-changed")
+        receiver = _drop_window(conn, main, x, y, atoms["XdndAware"])
+        if not receiver:
+            return result("editor-blocked")
+        target, supported = receiver
+        version = min(version, supported)
+        # Some editors consult the real cursor as well as XdndPosition. Do
+        # not take the pointer back if the user has moved on since release.
+        pointer = root.query_pointer()
+        if (pointer.root_x, pointer.root_y) == origin and live() and focused():
+            restore = origin
+            root.warp_pointer(x, y)
+            conn.sync()
+        sender = root.create_window(0, 0, 1, 1, 0, 0, X.InputOnly, X.CopyFromParent)
+        sender.change_property(atoms["XdndActionList"], Xatom.ATOM, 32, [copy])
+        if len(types) > 3:
+            sender.change_property(atoms["XdndTypeList"], Xatom.ATOM, 32, types)
+        send("XdndEnter", (version << 24) | int(len(types) > 3), *types[:3])
+        entered = True
+        # Wait for a real drag-over decision. A newly mounted web editor
+        # may reject the first position while switching documents.
+        send("XdndPosition", 0, (x << 16) | y, stamp, copy)
+        tries = 1
+        until = min(started + 2.75, time.monotonic() + .75)
+        while time.monotonic() < until:
+            if not conn.pending_events():
+                select.select([conn.fileno()], [], [], .025)
+                continue
+            event = conn.next_event()
+            if (event.type != X.ClientMessage or event.window != sender or event.data[0] != 32
+                    or event.data[1][0] != target.id):
+                continue
+            data = event.data[1]
+            if event.client_type == atoms["XdndStatus"] and not dropped:
+                if not live() or not focused():
+                    return result("source-changed")
+                if not data[1] & 1 or data[4] != copy:
+                    if tries >= 3 or data[4] not in (0, copy):
+                        return result("editor-refused")
+                    time.sleep(.07)
+                    if not live() or not focused():
+                        return result("source-changed")
+                    send("XdndPosition", 0, ((x + tries) << 16) | y, stamp, copy)
+                    tries += 1
+                    continue
+                current = request_hover(token, rail, serial, box, locate=True, released=True, epoch=dest["epoch"])
+                if (not current or any(current.get(k) != dest.get(k) for k in ("epoch", "xid", "pid", "frame"))
+                        or not live() or not focused() or time.monotonic() >= until
+                        or _drop_window(conn, main, x, y, atoms["XdndAware"]) != receiver):
+                    return result("target-changed")
+                result("editor-accepted")
+                send("XdndDrop", 0, stamp)
+                dropped = True
+                until = time.monotonic() + 1.6
+            elif event.client_type == atoms["XdndFinished"] and dropped:
+                if version < 5 or (data[1] & 1 and data[2] == copy):
+                    return result("finished")
+                return result("editor-declined")
+        return result("finish-timeout" if dropped else "status-timeout")
+    except Exception as exc:
+        drag_log(serial, "handoff", "exception", error=type(exc).__name__)
+        return "handoff-error"
+    finally:
+        if entered and not dropped:
+            send("XdndLeave")
+        if sender:
+            sender.destroy()
+        if restore:
+            pointer = root.query_pointer()
+            if not pointer.mask & X.Button1Mask and (pointer.root_x, pointer.root_y) == (x, y):
+                root.warp_pointer(*restore)
+        conn.flush()
+        conn.close()

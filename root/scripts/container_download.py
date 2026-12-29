@@ -8,6 +8,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from xdnd_receiver import DWELL_SECONDS
+
 
 class DownloadError(ValueError):
     pass
@@ -168,6 +170,18 @@ class Downloads:
                 self.dwell_target, self.dwell_due = fields["target"], fields["due"]
                 self.dwell_state = "waiting" if self.dwell_target else ""
                 return
+            if phase == "handoff-failed":
+                self.phase = "error"
+                self.error = {
+                    "unconfirmed-chat": "未能确认目标会话，已取消拖放",
+                    "editor-refused": "输入框未接受这种拖放内容",
+                    "editor-declined": "客户端未确认接收，请检查输入框",
+                    "finish-timeout": "客户端未返回接收结果，请先检查输入框",
+                    "status-timeout": "输入框未响应拖放请求",
+                    "target-changed": "会话已变化，已取消拖放",
+                }.get(fields.get("reason"), "拖放已中断，请检查目标会话")
+                self.error_id = str(time.monotonic_ns())
+                return
             if phase == "ready":
                 self.native_ready = True
             self.target = ""
@@ -303,6 +317,7 @@ class Downloads:
             dwell = own and self.dwell_target and self.dwell_target == self.target
             return dict(
                 hover_state=self.dwell_state if dwell else "",
+                hover_total_ms=round(DWELL_SECONDS * 1000),
                 hover_ms=max(0, round(1000 * (self.dwell_due - time.monotonic()))) if dwell else None,
                 ok=bool(payload.get("ok", False)),
                 native_ready=self.native_ready,

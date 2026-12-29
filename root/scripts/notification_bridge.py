@@ -1195,7 +1195,8 @@ class NotificationBridgeHandler(BaseHTTPRequestHandler):
             token = payload["id"]
             try:
                 from aggregate_forward import hover_chat
-                target = hover_chat(AGGREGATE, token, payload.get("hover"), locate=payload.get("locate") is True)
+                target = hover_chat(AGGREGATE, token, payload.get("hover"), locate=payload.get("locate") is True,
+                                    released=payload.get("released") is True, epoch=payload.get("epoch"))
             except Exception:
                 target = None
             self._send_json(200 if target else 409, {"ok": bool(target), "target": target})

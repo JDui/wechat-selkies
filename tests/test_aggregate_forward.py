@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "root" / "scripts"))
+from aggregate_forward import _next_motion
 from container_download import DownloadError, Downloads
 from xdnd_receiver import Hover
 
@@ -27,27 +28,45 @@ class DropRoutingTests(unittest.TestCase):
     def test_dwell_is_once_per_uninterrupted_visit_even_without_pointer_motion(self):
         hover = Hover()
         self.assertFalse(hover.update("work", 0))
-        self.assertFalse(hover.update("work", 1.49))
+        self.assertFalse(hover.update("work", 1.19))
         self.assertFalse(hover.update("friends", 2))
-        self.assertFalse(hover.update("friends", 3.49))
-        self.assertTrue(hover.update("friends", 3.5))
+        self.assertFalse(hover.update("friends", 3.19))
+        self.assertTrue(hover.update("friends", 3.2))
         self.assertFalse(hover.update("friends", 12))
         self.assertFalse(hover.update(None, 13))
         self.assertFalse(hover.update("friends", 14))
-        self.assertTrue(hover.update("friends", 15.5))
+        self.assertTrue(hover.update("friends", 15.2))
 
     def test_dwell_status_reports_remaining_time_and_clears_on_leave(self):
         self.manager._sidecar_request = Mock(return_value=(200, {"ok": True}))
         with patch("container_download.time.monotonic", return_value=1) as now:
             self.manager.event("position", target="work", accepted=True)
-            self.manager.event("dwell", target="work", due=2.5)
-            for t, remaining in ((1, 1500), (1.6, 900), (2.4, 100)):
+            self.manager.event("dwell", target="work", due=2.2)
+            for t, remaining in ((1, 1200), (1.6, 600), (2.1, 100)):
                 now.return_value = t
                 state = self.manager.status(self.sid, self.client)
                 self.assertEqual(state["hover_state"], "waiting")
                 self.assertEqual(state["hover_ms"], remaining)
+                self.assertEqual(state["hover_total_ms"], 1200)
             self.manager.event("dwell", target="", due=0)
             self.assertIsNone(self.manager.status(self.sid, self.client)["hover_ms"])
+
+    def test_qt_status_suppresses_only_the_requested_rectangle(self):
+        # Native WeChat replies with accepted=1, motion=0. Only the
+        # rectangle, not the entire row, can suppress the next movement.
+        quiet = (1, (100 << 16) | 40, (2 << 16) | 2)
+        self.assertEqual(_next_motion((100, 40), quiet, iter((0, 1, 3))), (103, 40))
+        self.assertEqual(_next_motion((100, 40), (1, 0, 0), iter((1,))), (101, 40))
+        self.assertIsNone(_next_motion((100, 40), quiet, iter((0, 1))))
+        self.assertEqual(_next_motion((100, 40), (3, *quiet[1:]), iter((0,))), (100, 40))
+
+    def test_handoff_failure_survives_late_idle_and_clears_on_next_drag(self):
+        self.manager.event("handoff-failed", reason="finish-timeout")
+        self.manager.event("idle")
+        self.assertEqual(self.manager.phase, "error")
+        self.assertIn("检查输入框", self.manager.error)
+        self.manager.event("enter")
+        self.assertEqual(self.manager.phase, "dragging")
 
     def test_only_toolbar_downloads_and_rows_forward(self):
         self.assertEqual(self.manager.geometry(), self.forward["area"])
@@ -140,6 +159,12 @@ class HeldInputTests(unittest.IsolatedAsyncioTestCase):
         await self.land(self.driver, self.rail, self.owner)
         self.driver.send_mouse.assert_called_once_with("move", (700, 540))
         self.rail.change_property.assert_called_once_with("_AXI_CHAT_RELEASE", "CARDINAL", 32, [1, 54, 120, 190])
+
+    async def test_copy_release_allows_real_drop_without_early_warp(self):
+        self.values["_AXI_CHAT_READY"] = (1, 54, 1)
+        self.assertEqual(await self.land(self.driver, self.rail, self.owner), (1, 11))
+        self.driver.send_mouse.assert_not_called()
+        self.rail.change_property.assert_not_called()
 
     async def test_changed_owner_or_foreground_cancels_before_motion(self):
         self.conn.get_selection_owner.return_value = Record(id=91)

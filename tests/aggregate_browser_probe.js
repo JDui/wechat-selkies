@@ -212,7 +212,7 @@ async function run() {
     // conversation order must wait until the receiver's release grace ends.
     await page.mouse.move(756, 340);
     await page.mouse.down();
-    dropState = { phase: "forward-target", target: "1", hover_state: "waiting", hover_ms: 1200 };
+    dropState = { phase: "forward-target", target: "1", hover_state: "waiting", hover_ms: 960, hover_total_ms: 1200 };
     await page.mouse.move(target.x+26, target.y+24);
     await page.waitForSelector(chat(1) + '[data-drop="1"][data-dwell]');
     const progress = expected => page.waitForFunction(([selector, value]) => {
@@ -220,7 +220,7 @@ async function run() {
       return row && Math.abs(parseFloat(row.style.getPropertyValue("--dwell-progress")) - value) < .001;
     }, [chat(1), expected]);
     await progress(.2);
-    dropState.hover_ms = 450;
+    dropState.hover_ms = 360;
     await progress(.7);
     assert(!await page.locator(chat(1)).getAttribute("data-countdown"));
     assert(!await page.locator(chat(1) + " .aggregate-preview").getAttribute("data-drop-hint"));
