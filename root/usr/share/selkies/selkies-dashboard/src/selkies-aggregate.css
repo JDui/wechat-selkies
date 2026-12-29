@@ -277,6 +277,7 @@ html, body, #app, #root, .video-container, #stream {
 #selkies-aggregate-rail {
   --rail-hit: 38px;
   --status-radius: 13px;
+  --status-y: 25px;
   --stack-start: 9px;
   --rail-top: max(46px, env(safe-area-inset-top));
   position: fixed;
@@ -313,7 +314,7 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
 #selkies-aggregate-rail .aggregate-status-slot {
   position: absolute;
   left: calc(var(--status-x, 25px) - var(--status-radius) + env(safe-area-inset-left));
-  top: calc(12px + env(safe-area-inset-top));
+  top: calc(var(--status-y) - var(--status-radius) + env(safe-area-inset-top));
   width: calc(2 * var(--status-radius));
   height: calc(2 * var(--status-radius));
   border: 1px solid #d7e2f3;
@@ -327,8 +328,8 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
   display: flex;
   flex-direction: column;
   height: 100%;
-  /* Centre both pointer sizes on the chat title at y=29, including the border. */
-  padding: calc(28px - var(--rail-hit) / 2) 6px 7px var(--stack-start);
+  /* Align both hit sizes to the fixed status socket, including the stack border. */
+  padding: calc(var(--status-y) - 1px - var(--rail-hit) / 2) 6px 7px var(--stack-start);
   background: #fbfcff;
   box-shadow: 0 4px 18px #647fb216, inset 0 1px #fff;
   border: 1px solid #fff;
@@ -857,13 +858,34 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
   content: attr(data-compact);
   font-size: 9px; letter-spacing: -.25px; font-weight: 550;
 }
-#selkies-aggregate-rail #selkies-dock-download-hint {
-  position: fixed; top: auto !important; left: max(12px, var(--rail-left)); right: auto; bottom: 78px !important;
+/* Shared surface for notifications. The locked session and sleep screen stay above it. */
+:root {
+  --notice-surface: linear-gradient(145deg, #ffffffb8, #f0f5ff5c 66%), #f3f7ffdc;
+  --notice-edge: #c4d4eddb;
+  --notice-blur: blur(16px) saturate(125%);
+  --notice-shadow: inset 0 1px #fff, 0 6px 22px #294a811a, 0 1px 4px #294a8112;
+}
+#selkies-activity-layer, #selkies-notification-center {
+  color-scheme: light;
+  font-family: MiSans, var(--axi-font-ui, system-ui);
+  color: #1d3359;
+  text-shadow: none;
+}
+#selkies-notification-center .selkies-notification-center-app[data-app="wechat"] { color: #087752; }
+#selkies-notification-center .selkies-notification-center-app[data-app="qq"] { color: #284fd1; }
+#selkies-activity-banner .selkies-activity-banner-detail:empty { display: none; }
+#selkies-activity-banner .selkies-activity-banner-pulse { flex: none; }
+#selkies-activity-banner .selkies-activity-banner-time { flex: none; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  #selkies-activity-banner .selkies-activity-banner-pulse { animation: none; }
+}
+body > #selkies-dock-download-hint[data-aggregate="1"] {
+  position: fixed; top: auto !important; left: max(12px, var(--rail-left, 0px)); right: auto; bottom: 78px !important;
   transform: none; width: max-content; max-width: 85vw; height: auto; padding: 12px 16px;
-  color: #244473; background: #f6faff; border-radius: 14px; border: 1px solid #b1c6ec;
+  color: #244473; border-radius: 14px; border: 1px solid #c4d5ef;
   box-shadow: 0 8px 30px #34558624; text-shadow: none; white-space: normal;
 }
-#selkies-aggregate-rail #selkies-dock-download-hint a { color: #295bd0; }
+body > #selkies-dock-download-hint[data-aggregate="1"] a { color: #295bd0; }
 #selkies-aggregate-rail:has([data-pointer-held="1"]),
 #selkies-aggregate-rail:has([data-pointer-held="1"]) * { pointer-events: none !important; }
 #selkies-aggregate-rail #selkies-bottom-action-dock-shell #selkies-dock-drop-label { display: none; }

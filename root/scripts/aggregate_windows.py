@@ -32,7 +32,7 @@ def titlebar_height(app, native_width):
     """Only crop a main chat with a known navigation pane, never native view."""
     if not native_width or app not in APPS:
         return 0
-    default = 34 if app == "wechat" else 32
+    default = 34 if app == "wechat" else 36
     try:
         value = int(os.environ.get(f"SELKIES_AGGREGATE_{app.upper()}_TITLEBAR", default))
     except ValueError:

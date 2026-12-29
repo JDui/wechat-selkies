@@ -175,7 +175,7 @@ async function run() {
     assert(leftGap >= 2 && Math.abs(leftGap - rightGap) < .5);
     for (const selector of [action("fold") + " .aggregate-brand", ".aggregate-search-field", action("settings")]) {
       const bounds = await page.locator(selector).boundingBox();
-      assert.equal(bounds.y + bounds.height / 2, 29);
+      assert.equal(bounds.y + bounds.height / 2, statusSlot.y + statusSlot.height / 2);
     }
     const stack = page.locator("#selkies-aggregate-rail .aggregate-stack");
     assert.equal(await stack.evaluate(node => getComputedStyle(node).borderRadius), "21px");

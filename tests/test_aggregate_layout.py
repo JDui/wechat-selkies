@@ -79,7 +79,7 @@ class MainWindowGeometryTests(unittest.TestCase):
             self.assertFalse(saved.size_hint)
 
     def test_titlebar_is_configurable_and_requires_a_native_pane(self):
-        for text, height in (("-2", 0), ("0", 0), ("42", 42), ("1000", 96), ("x", 32)):
+        for text, height in (("-2", 0), ("0", 0), ("42", 42), ("1000", 96), ("x", 36)):
             os.environ["SELKIES_AGGREGATE_QQ_TITLEBAR"] = text
             self.assertEqual(titlebar_height("qq", 240), height)
             self.assertEqual(titlebar_height("qq", 0), 0)
