@@ -1,9 +1,7 @@
 name: Release v3.1.12
 
 on:
-  push:
-    branches: [AXiVer]
-    paths: [".github/workflows/release-3112.yml"]
+  workflow_dispatch:
 
 concurrency: wechat-selkies-v3-1-12
 permissions:
@@ -18,8 +16,7 @@ jobs:
   build:
     if: >-
       github.repository == 'JDui/wechat-selkies' &&
-      github.event.before == '0869bb1695689122f4c84cb4f495e4191baaf9d5' &&
-      github.event.head_commit.message == 'release: v3.1.12'
+      github.ref == 'refs/heads/AXiVer'
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +40,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           docker compose config --quiet
+          test -z "$(git ls-remote --refs origin "refs/tags/v$VERSION")"
+          grep -F "selkies-aggregate.js?v=$VERSION" root/usr/share/selkies/selkies-dashboard/index.html
           grep -F "org.opencontainers.image.version=\"$VERSION\"" Dockerfile
           test -s root/scripts/qq/qq-processes.sh
           python3 -m unittest discover -s tests -p test_qq_watchdog.py
@@ -122,6 +121,7 @@ jobs:
       revision: ${{ github.sha }}
 
   browser:
+    if: github.repository == 'JDui/wechat-selkies' && github.ref == 'refs/heads/AXiVer'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
