@@ -2,6 +2,9 @@ name: Release v3.1.12
 
 on:
   workflow_dispatch:
+  push:
+    branches: [AXiVer]
+    paths: ['.github/workflows/release-3112.yml']
 
 concurrency: wechat-selkies-v3-1-12
 permissions:
@@ -16,7 +19,10 @@ jobs:
   build:
     if: >-
       github.repository == 'JDui/wechat-selkies' &&
-      github.ref == 'refs/heads/AXiVer'
+      github.ref == 'refs/heads/AXiVer' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.before == 'a5d58c1839e41985026c8962c8acf044903f21fa' &&
+        github.event.head_commit.message == 'ci: resume v3.1.12 release'))
     strategy:
       fail-fast: false
       matrix:
