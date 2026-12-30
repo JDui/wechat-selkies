@@ -213,6 +213,7 @@ def parse_row(app, row, now=None):
         "title": title, "preview": preview, "time": time, "updated_at": updated_at,
         "precision": precision, "unread": 1 if dot else unread,
         **({"unread_dot": True} if dot else {}),
+        **({"unread_plus": True} if unread and row.get("unread_plus") else {}),
         "muted": row["muted"] if isinstance(row.get("muted"), bool) else muted, "pinned": pinned,
     }
 

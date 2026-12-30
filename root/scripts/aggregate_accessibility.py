@@ -75,6 +75,7 @@ def _badge_number(value):
 
 
 _QQ_DOT_LABELS = {"未读", "未读消息", "有新消息", "新消息", "•", "●", "unread"}
+_QQ_BADGE_ROLES = {"button", "push button", "status bar", "subscript", "superscript"}
 _QQ_HIDDEN = re.compile(r"(?:^|[\s_-])(?:hidden|inactive|is-read)(?:$|[\s_-])")
 
 
@@ -613,7 +614,7 @@ class _Tree:
             return False
         if any(t in {"muted", "is-muted", "is-mute", "no-disturb", "do-not-disturb", "dnd",
                      "notifications-off", "icon-mute", "icon-muted", "mute-icon", "icon-not-disturb",
-                     "icon-no-disturb", "icon-dnd", "bell-off", "icon-bell-off"}
+                     "icon-no-disturb", "no-disturb-icon", "icon-dnd", "bell-off", "icon-bell-off"}
                or t.endswith(("--muted", "--mute", "--no-disturb", "--dnd")) for t in tokens):
             return True
         if icon is not None and muted_label(icon or attrs.get("aria-label") or attrs.get("title")):
@@ -714,7 +715,7 @@ class _Tree:
                         pin_icon = pin, name
                 continue
             if role in _GROUPS | {"paragraph", "table cell", "link"} or (
-                    app == "qq" and role in {"button", "push button", "status bar"}):
+                    app == "qq" and role in _QQ_BADGE_ROLES):
                 meta = self.attrs(child)
                 marker = _identifier(meta)
                 info |= qq_item and "item__info" in marker.split()
@@ -730,7 +731,11 @@ class _Tree:
                         continue
                     content = False
                     _qq_indicator(row, meta, marker)
-                elif app == "qq" and role in {"button", "push button", "status bar"}:
+                    # QQNT exposes the muted count as <sub class="q-badge-sub
+                    # q-badge-num q-badge__grey">, with a nested static number.
+                    if "q-badge__grey" in marker.split():
+                        row.setdefault("muted", True)
+                elif app == "qq" and role in _QQ_BADGE_ROLES:
                     continue
                 if role == "link" and not badge and not self._row_avatar(meta):
                     content = True
@@ -767,6 +772,8 @@ class _Tree:
                              else re.search(r"badge|unread", marker))
                 if badge:
                     row["unread"] = count
+                    if app == "qq" and value.endswith("+"):
+                        row["unread_plus"] = True
                     continue
             if avatar:
                 continue

@@ -66,6 +66,8 @@ async function run() {
     ].map(([app, title, preview, unread], index) => ({ id: String(index), title, preview,
       time: "10:" + (55 - index), app, unread, muted: index === 4 }));
     rows[1].unread_dot = true;
+    rows[4].unread = 99;
+    rows[4].unread_plus = true;
     const state = { enabled: true, revision: 1, inset: 300 / 1280, expanded: true, active: "wechat",
       active_conversation: "0", available: ["wechat", "qq"], launching: [], sources: { qq: "partial", wechat: "ready" },
       coverage: { qq: { read: 5, kind: "partial" }, wechat: { read: 4, kind: "unknown" } }, conversations: rows };
@@ -210,6 +212,7 @@ async function run() {
     const qqDot = page.locator(chat(1) + " .aggregate-unread");
     assert.equal(await qqDot.textContent(), "");
     assert.equal((await qqDot.boundingBox()).width, 8);
+    assert.equal(await page.textContent(chat(4) + " .aggregate-unread"), "99+");
     assert.deepEqual(await page.evaluate(() => ["小满", "星图工作室", "QQ"].map(title =>
       window.selkiesAggregate.isMutedEvent({ app: "qq", title }))), [true, false, false]);
 

@@ -549,14 +549,16 @@
     const platform = apps[item.app];
     const count = Math.max(0, Number(item.unread) || 0);
     const dot = count > 0 && !!item.unread_dot;
+    const countText = count > 99 ? "99+" : count && item.unread_plus ? count + "+" : count || "";
     const muted = Boolean(item.muted);
     if (!last || item.preview !== last.preview) renderPreview(node.querySelector(".aggregate-preview"), item.preview || "");
     if (!last || item.time !== last.time) node.querySelector(".aggregate-time").textContent = item.time || "";
     if (last && item.title === last.title && item.app === last.app && item.avatar === last.avatar &&
-        item.unread === last.unread && item.unread_dot === last.unread_dot && item.muted === last.muted && item.pinned === last.pinned &&
+        item.unread === last.unread && item.unread_dot === last.unread_dot && item.unread_plus === last.unread_plus &&
+        item.muted === last.muted && item.pinned === last.pinned &&
         item.supplemental === last.supplemental && last.collection === item.collection) return;
     node.querySelector(".aggregate-chevron").hidden = !item.collection;
-    label(node, [platform, item.title, item.collection ? "原生入口" : "", item.pinned ? "置顶" : "", dot ? "有未读消息" : count ? count + " 条未读" : "", muted ? "免打扰" : "",
+    label(node, [platform, item.title, item.collection ? "原生入口" : "", item.pinned ? "置顶" : "", dot ? "有未读消息" : count ? countText + " 条未读" : "", muted ? "免打扰" : "",
       item.supplemental ? "自动补读的会话，打开时需在原生列表中定位" : ""]
       .filter(Boolean).join(" · "));
     node.dataset.app = item.app;
@@ -578,7 +580,7 @@
     const badge = node.querySelector(".aggregate-unread");
     badge.hidden = !count;
     badge.dataset.dot = dot ? "1" : "0";
-    badge.textContent = dot ? "" : count > 99 ? "99+" : count || "";
+    badge.textContent = dot ? "" : countText;
   }
 
   function sourceStatus(app) {
@@ -778,7 +780,7 @@
       }
       const { node, item: last } = row;
       if (item !== last) {
-        if (!last || ["app", "title", "preview", "time", "unread", "unread_dot", "muted", "avatar", "supplemental", "pinned", "collection"]
+        if (!last || ["app", "title", "preview", "time", "unread", "unread_dot", "unread_plus", "muted", "avatar", "supplemental", "pinned", "collection"]
           .some(key => last[key] !== item[key])) updateRow(node, item, last);
         row.item = item;
       }

@@ -431,6 +431,42 @@ class NativeQQNavigationTests(unittest.TestCase):
             parsed = parse_row("qq", scan["rows"][i])
             self.assertEqual((parsed["title"], parsed["preview"], parsed["unread"]), ("123", "456", expected))
 
+    def test_qqnt_summary_subscript_counts(self):
+        tree = EmbeddedQQTree(has_conversations=True)
+        original = tree.call
+        classes = {}
+        for i, (value, style) in enumerate((("9", "q-badge__grey"), ("99+", "q-badge__grey"),
+                                             ("4", ""), ("42", None))):
+            item = tree.row_paths[i]
+            tree.labels[item] = "示例"
+            parent = item
+            for n, marker in enumerate(("item__content", "item__info", "item__summary", "",
+                                        "q-badge-sub q-badge-num " + style if style is not None else "",
+                                        "", "")):
+                child = item + "/part" + str(n)
+                tree.nodes[parent] = [child]
+                tree.roles[child] = "subscript" if n == 4 else "static" if n == 6 else "section"
+                classes[child] = marker
+                if n == 2:
+                    preview = item + "/preview"
+                    tree.nodes[parent].insert(0, preview)
+                    tree.roles[preview] = "static"
+                    tree.labels[preview] = "123"
+                parent = child
+            tree.labels[parent] = value
+
+        def call(path, iface, method, signature=None, args=(), *, name=None):
+            if method == "GetAttributes" and path in classes:
+                return {"class": classes[path]}
+            return original(path, iface, method, signature, args, name=name)
+
+        with patch.object(tree, "call", side_effect=call):
+            rows = self.scan(tree)["rows"]
+        for i, expected in enumerate(((9, True, False), (99, True, True), (4, False, False), (0, False, False))):
+            item = parse_row("qq", rows[i])
+            self.assertEqual((item["unread"], item["muted"], bool(item.get("unread_plus"))), expected)
+            self.assertEqual(item["preview"], "123")
+
     def test_qq_dot_only_and_numeric_badges_in_summary(self):
         tree = EmbeddedQQTree(has_conversations=True)
         original = tree.call
