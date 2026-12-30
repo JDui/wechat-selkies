@@ -65,6 +65,7 @@ async function run() {
       ["qq", "器材交流", "阿远：试了新镜头", 0]
     ].map(([app, title, preview, unread], index) => ({ id: String(index), title, preview,
       time: "10:" + (55 - index), app, unread, muted: index === 4 }));
+    rows[1].unread_dot = true;
     const state = { enabled: true, revision: 1, inset: 300 / 1280, expanded: true, active: "wechat",
       active_conversation: "0", available: ["wechat", "qq"], launching: [], sources: { qq: "partial", wechat: "ready" },
       coverage: { qq: { read: 5, kind: "partial" }, wechat: { read: 4, kind: "unknown" } }, conversations: rows };
@@ -205,6 +206,10 @@ async function run() {
       nodes.map(node => getComputedStyle(node).backgroundColor));
     assert.equal(badgeColors.at(-1), "rgb(119, 123, 130)");
     assert.equal(badgeColors[0], "rgb(216, 30, 71)");
+    assert.equal(await page.getAttribute(action("qq"), "data-unread"), "1");
+    const qqDot = page.locator(chat(1) + " .aggregate-unread");
+    assert.equal(await qqDot.textContent(), "");
+    assert.equal((await qqDot.boundingBox()).width, 8);
     assert.deepEqual(await page.evaluate(() => ["小满", "星图工作室", "QQ"].map(title =>
       window.selkiesAggregate.isMutedEvent({ app: "qq", title }))), [true, false, false]);
 

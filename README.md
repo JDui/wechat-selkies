@@ -92,10 +92,10 @@ docker tag ghcr.io/jdui/wechat-selkies:3.1.12 wechat-selkies:3.1.12
 
 硬件编码与客户端解码效果取决于目标设备。详见 [AMD 图形支持说明](docs/ops/amd-780m.md)、[H.264 迁移说明](docs/ops/h264-pixelflux-2.2.3.md)及 [AV1 接入说明](docs/ops/av1-1.90.md)。
 
-以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.13`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
+以下命令在仓库目录中构建当前源码。运行本地构建时，请把后续启动命令和 Compose 示例的镜像名替换为 `wechat-selkies:3.1.14`。离线包可用 `docker load -i 文件名.tar` 导入，启动时使用导入的镜像标签。
 
 ```bash
-docker build -t wechat-selkies:3.1.13 .
+docker build -t wechat-selkies:3.1.14 .
 ```
 
 启动：
@@ -367,7 +367,7 @@ docker run -d \
 本地构建：
 
 ```bash
-docker build -t wechat-selkies:3.1.13 .
+docker build -t wechat-selkies:3.1.14 .
 ```
 
 请使用支持 Dockerfile 1.19 的 BuildKit / buildx。默认镜像完整内置微信、QQ、输入与无障碍支持、字体、音视频组件和 AMD 驱动用户态库（AMD64）。普通启动无需补装这些组件。构建阶段只导出最终文件系统，微信、QQ 和字体独立分层，避免把旧版库、过期的包索引和编译环境带到 NAS。
@@ -376,7 +376,7 @@ docker build -t wechat-selkies:3.1.13 .
 
 - `TARGETPLATFORM` / `BUILDPLATFORM` 由 BuildKit 注入。未指定目标平台时按基础镜像架构选择微信和 QQ 安装包。
 - `QQ_LOCAL_URL`：可选，指定 QQ `.deb` 的下载镜像地址，覆盖官方 CDN。
-- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.13 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
+- `RUNTIME_BASE`：默认 `app-base`（完整构建）。本机已有同架构的 `wechat-selkies:1.84` 时，可用 `docker build --build-arg RUNTIME_BASE=wechat-selkies:1.84 -t wechat-selkies:3.1.14 .` 复用微信 / QQ 安装层，安装 AMD Mesa 驱动并构建当前源码覆盖层和上传组件。
 
 默认构建从腾讯获取 QQ 3.2.36 的临时下载链接，按架构校验 SHA-256。若构建网络无法访问腾讯服务，可用 `QQ_LOCAL_URL` 指向已自行校验的同架构安装包。示例使用本地 HTTP 服务。
 
@@ -389,13 +389,13 @@ docker run --rm -v "$PWD/vendor:/out" --entrypoint bash wechat-selkies:1.59 -c '
   dpkg-deb -Zgzip --build /tmp/b /out/linuxqq.deb'
 
 python3 -m http.server 8899 --directory vendor &
-docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.13 .
+docker build --build-arg QQ_LOCAL_URL="http://host.docker.internal:8899/linuxqq.deb" -t wechat-selkies:3.1.14 .
 ```
 
 导出镜像：
 
 ```bash
-docker save -o wechat-selkies-3.1.13-amd.tar wechat-selkies:3.1.13
+docker save -o wechat-selkies-3.1.14-amd.tar wechat-selkies:3.1.14
 ```
 
 仓库根目录的 `.dockerignore` 采用白名单，只放行 `Dockerfile`、`root/`、`upload-sidecar/` 以及构建用的 QQ、字体安装和镜像精简脚本，避免把 Release 的 `.tar` 包和客户端构建产物传进构建上下文。

@@ -644,6 +644,14 @@ body:has(#selkies-aggregate-rail:not([hidden])) .sidebar {
   border-radius: 10px;
   background: #d81e47;
 }
+#selkies-aggregate-rail .aggregate-unread[data-dot="1"] {
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  right: 12px;
+  bottom: 12px;
+}
 #selkies-aggregate-rail .aggregate-chat[data-muted="1"] .aggregate-unread { background: #777b82; }
 #selkies-aggregate-rail .aggregate-chat[data-muted="1"] :is(.aggregate-preview strong, .aggregate-muted) {
   color: #6a6e76;

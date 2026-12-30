@@ -79,6 +79,7 @@ class AggregateSession:
         self._paint_deadlines = {}
         self._unchanged = {}
         self._avatar_report = {}
+        self._qq_unread_report = (-60, None)
         self._nested_groups = os.getenv("SELKIES_AGGREGATE_NESTED_GROUPS", "false").lower() in {
             "yes", "on", "true", "1"}
         self._foreground_until = 0
@@ -741,6 +742,15 @@ class AggregateSession:
                     visible = [source.rows[r["key"]] for r in read.get("rows") or ()
                                if r.get("showing") is not False and r.get("key") in source.rows]
                     counts = (len(visible), sum(not r.get("avatar") for r in visible))
+                    if app == "qq" and visible:
+                        at, previous = self._qq_unread_report
+                        if time.monotonic() - at >= 30:
+                            stats = (len(visible), sum(bool(r["unread"]) for r in visible),
+                                     sum(bool(r.get("unread_dot")) for r in visible),
+                                     sum(bool(r["unread"] and r["muted"]) for r in visible))
+                            if stats != previous:
+                                print("[aggregate-unread] qq visible %d unread %d dots %d muted %d" % stats, flush=True)
+                                self._qq_unread_report = time.monotonic(), stats
                     at, last = self._avatar_report.get(app, (-60, None))
                     if (counts[0] and counts != last and time.monotonic() - at >= 30
                             and (counts[1] or last and last[1])):

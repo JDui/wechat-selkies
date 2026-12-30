@@ -46,7 +46,8 @@ _QQ_LIST = re.compile(r"(?:^|\s)(?:recent[-_]?(?:contact|chat|session|conversati
                       r"recent[-_]?list|(?:chat|conversation|session)[-_]?list)(?:$|\s|--)")
 _QQ_ITEM = re.compile(r"(?:^|\s)(?:recent(?:[-_]?(?:contact|chat|session|conversation))?|(?:chat|contact|"
                       r"conversation|session)(?:[-_]?list)?)[-_]?item(?:\s|$|--)")
-_QQ_BADGE = re.compile(r"(?:^|[\s_-])(?:badge|unread(?:count|num)?|red[-_]?dot|msg[-_]?count)(?:$|[\s_-])")
+_QQ_BADGE = re.compile(r"(?:^|[\s_-])(?:badge|unread(?:count|num|dot)?|red[-_]?dot|msg[-_]?(?:count|num))(?:$|[\s_-])")
+_QQ_DOT = re.compile(r"(?:^|[\s_-])(?:red[-_]?dot|(?:unread|badge)[_-]*dot|has[-_]?unread|is[-_]?unread)(?:$|[\s_-])")
 _QQ_RECENT = re.compile(r"(?:^|\s)recent[-_]?(?:contact|chat|session|conversation)"
                         r"(?:(?:[-_]?list)?[-_]*item)?(?:\s|$|--)")
 _QQ_WRAPPERS = _GROUPS | {"landmark", "navigation", "scroll pane", "viewport"}
@@ -71,6 +72,25 @@ def _badge_number(value):
     if re.fullmatch(r"\d{1,6}\+?", value):
         return int(value.rstrip("+"))
     return None
+
+
+_QQ_DOT_LABELS = {"未读", "未读消息", "有新消息", "新消息", "•", "●", "unread"}
+_QQ_HIDDEN = re.compile(r"(?:^|[\s_-])(?:hidden|inactive|is-read)(?:$|[\s_-])")
+
+
+def _qq_indicator(row, attrs, marker, value=""):
+    """Read explicit QQNT status only. An empty badge wrapper alone is not unread."""
+    for field in ("data-unread-count", "unread-count", "data-unread-num", "data-unread"):
+        if field in attrs:
+            raw = str(attrs[field]).strip().lower()
+            count = _badge_number(raw)
+            if count is not None or raw == "false":
+                row.setdefault("unread", count or 0)
+                return
+            if raw == "true":
+                row["unread_dot"] = True
+    if _QQ_DOT.search(marker) or value in _QQ_DOT_LABELS:
+        row["unread_dot"] = True
 
 
 def _ordinal(attrs, field):
@@ -656,11 +676,7 @@ class _Tree:
         if qq_item:
             row["qq_contact"] = True
         if app == "qq":
-            for field in ("data-unread-count", "unread-count", "data-unread-num", "data-unread"):
-                count = _badge_number(str(attrs.get(field, "")))
-                if count is not None:
-                    row["unread"] = count
-                    break
+            _qq_indicator(row, attrs, _identifier(attrs))
         todo = [(p, 0, False, False, False, False) for p in reversed(children)]
         seen = set()
         while todo and len(seen) < 48 and len(parts) < 20:
@@ -671,15 +687,20 @@ class _Tree:
             role = self.role(child)
             meta = None
             if role in {"image", "icon"}:
-                if content:
+                if content and app != "qq":
                     continue
                 meta = self.attrs(child)
+                if content and not _QQ_BADGE.search(_identifier(meta)):
+                    continue
                 name = self.label(child)
                 if app == "qq" and (badge or _QQ_BADGE.search(_identifier(meta))):
+                    if meta.get("aria-hidden") == "true" or _QQ_HIDDEN.search(_identifier(meta)):
+                        continue
+                    _qq_indicator(row, meta, _identifier(meta), name)
                     count = _badge_number(name)
                     if count is not None:
                         row["unread"] = count
-                        continue
+                    continue
                 if avatar or self._row_avatar(meta) or re.search(r"头像|\bavatar\b", name, re.I):
                     if self.read_decorations:
                         image = self.rect(child)
@@ -692,7 +713,8 @@ class _Tree:
                     if pin is not None:
                         pin_icon = pin, name
                 continue
-            if role in _GROUPS | {"paragraph", "table cell", "link"}:
+            if role in _GROUPS | {"paragraph", "table cell", "link"} or (
+                    app == "qq" and role in {"button", "push button", "status bar"}):
                 meta = self.attrs(child)
                 marker = _identifier(meta)
                 info |= qq_item and "item__info" in marker.split()
@@ -700,7 +722,16 @@ class _Tree:
                     r"(?:^|[\s_-])(?:preview|summary|last-msg|last-message|snippet)(?:$|[\s_-])", marker))
                 # QQNT often puts the class on a wrapper and only the
                 # number on its static text child. Keep scope within that subtree.
-                badge = app == "qq" and not content and (badge or bool(_QQ_BADGE.search(marker)))
+                # A summary line can contain both preview text and a separate
+                # badge. Only the explicitly marked child starts a badge scope.
+                badge = app == "qq" and ((badge and not content) or bool(_QQ_BADGE.search(marker)))
+                if badge:
+                    if meta.get("aria-hidden") == "true" or _QQ_HIDDEN.search(marker):
+                        continue
+                    content = False
+                    _qq_indicator(row, meta, marker)
+                elif app == "qq" and role in {"button", "push button", "status bar"}:
+                    continue
                 if role == "link" and not badge and not self._row_avatar(meta):
                     content = True
                 if not content and self._row_avatar(meta):
@@ -720,6 +751,12 @@ class _Tree:
             elif role not in {"label", "static", "static text", "heading"}:
                 continue
             value = self.label(child)
+            if app == "qq" and value in _QQ_DOT_LABELS:
+                attrs = self.attrs(child) if meta is None else meta
+                if badge or _QQ_BADGE.search(_identifier(attrs)):
+                    if attrs.get("aria-hidden") != "true" and not _QQ_HIDDEN.search(_identifier(attrs)):
+                        row["unread_dot"] = True
+                    continue
             if not value:
                 continue
             count = _badge_number(value)

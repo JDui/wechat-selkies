@@ -194,6 +194,10 @@ def parse_row(app, row, now=None):
         preview = _text(row["preview"])
     if isinstance(row.get("pinned"), bool):
         pinned = row["pinned"]
+    unread = _integer(row.get("unread", unread))
+    # A dot is a lower bound, not an exact count. Keep the existing numeric
+    # acknowledgement and sorting paths, but never present it as "1".
+    dot = app == "qq" and row.get("unread_dot") and not unread and "unread" not in row
 
     updated_at, precision = parsed or (0, "unknown")
     explicit = _integer(row.get("updated_at"))
@@ -207,7 +211,8 @@ def parse_row(app, row, now=None):
             pass
     return {
         "title": title, "preview": preview, "time": time, "updated_at": updated_at,
-        "precision": precision, "unread": _integer(row.get("unread", unread)),
+        "precision": precision, "unread": 1 if dot else unread,
+        **({"unread_dot": True} if dot else {}),
         "muted": row["muted"] if isinstance(row.get("muted"), bool) else muted, "pinned": pinned,
     }
 

@@ -431,6 +431,32 @@ class NativeQQNavigationTests(unittest.TestCase):
             parsed = parse_row("qq", scan["rows"][i])
             self.assertEqual((parsed["title"], parsed["preview"], parsed["unread"]), ("123", "456", expected))
 
+    def test_qq_dot_only_and_numeric_badges_in_summary(self):
+        tree = EmbeddedQQTree(has_conversations=True)
+        original = tree.call
+        classes = {}
+        for i, (marker, value) in enumerate((
+            ("q-badge--dot", ""), ("red-dot hidden", ""), ("q-badge", ""),
+            ("q-badge", "12"), ("preview", "新消息"), ("q-badge", "未读"),
+        )):
+            item = tree.row_paths[i]
+            summary, wrap, text = (item + "/" + k for k in ("summary", "wrap", "text"))
+            tree.nodes.update({item: [summary], summary: [wrap], wrap: [text] if value else []})
+            tree.roles[text] = "static text"
+            classes.update({summary: "summary-main", wrap: marker})
+            tree.labels.update({item: "联系人", text: value})
+
+        def call(path, iface, method, signature=None, args=(), *, name=None):
+            if method == "GetAttributes" and path in classes:
+                return {"class": classes[path]}
+            return original(path, iface, method, signature, args, name=name)
+
+        with patch.object(tree, "call", side_effect=call):
+            rows = self.scan(tree)["rows"]
+        for i, (count, dot) in enumerate(((1, True), (0, False), (0, False), (12, False), (0, False), (1, True))):
+            parsed = parse_row("qq", rows[i])
+            self.assertEqual((parsed["unread"], bool(parsed.get("unread_dot"))), (count, dot), i)
+
     def test_inline_clock_and_preview_do_not_displace_the_qq_contact_name(self):
         tree = EmbeddedQQTree(has_conversations=True)
         original_call = tree.call
