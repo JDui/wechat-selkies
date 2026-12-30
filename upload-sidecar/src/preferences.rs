@@ -176,7 +176,7 @@ fn validate_preference(key: &str, value: &Value) -> Result<Value, PreferencesErr
         );
     }
 
-    if key == "bottom_action_dock_position" {
+    if matches!(key, "bottom_action_dock_position" | "aggregate_notice_position") {
         return validate_string_enum(value, &["top", "bottom"], "Invalid dock position");
     }
 
@@ -327,11 +327,13 @@ mod tests {
         let first = store.update(json!({
             "encoder": "h265enc",
             "notification_center_enabled": true,
-            "bottom_action_dock_position": "top"
+            "bottom_action_dock_position": "top",
+            "aggregate_notice_position": "bottom"
         })).unwrap();
         assert_eq!(first["encoder"], json!("h265enc"));
         let second = store.update(json!({"framerate": 45})).unwrap();
         assert_eq!(second["encoder"], json!("h265enc"));
+        assert_eq!(second["aggregate_notice_position"], json!("bottom"));
         assert_eq!(second["framerate"], json!(45));
         assert_eq!(PreferencesStore::new(path).read().unwrap(), second);
     }

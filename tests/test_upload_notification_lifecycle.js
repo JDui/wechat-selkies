@@ -81,7 +81,7 @@ function createPage() {
   });
   vm.runInContext(runtimeSection('setActivityTask', 'collectActivityTasks') +
     runtimeSection('collectActivityTasks', 'renderActivityTasks') +
-    runtimeSection('bindFileTransferActivity', 'bindClipboardActivity') +
+    runtimeSection('showNativeNotice', 'bindClipboardActivity') +
     runtimeSection('installFileTransferTransportInterceptor', 'requestClipboardSync') +
     'bindFileTransferActivity(); installFileTransferTransportInterceptor();', context);
   vm.runInContext(bridge, context);
@@ -112,6 +112,10 @@ function createPage() {
         type: 'upload-summary',
         task: {localId, status, uploadedBytes, fileName: 'same.bin', size: 100, ...patch}
       }});
+      advance(0);
+    },
+    native(payload) {
+      window.postMessage({type: 'fileUpload', payload}, window.location.origin);
       advance(0);
     },
     legacy(status, patch = {}) {
@@ -253,4 +257,41 @@ test('a socket close clears an unconfirmed legacy upload without silencing an ac
   page.advance(10_000);
   assert(!page.active);
   assert.equal(page.tasks.length, 0);
+});
+
+test('native upload warnings and early failures expire without starting a transfer', () => {
+  const page = createPage();
+  page.native({status: 'warning', fileName: '_N/A_', message: 'Please let the ongoing upload complete'});
+  assert.equal(page.tasks[0].kind, 'warning');
+  assert.equal(page.tasks[0].detail, '请等待当前上传完成。');
+  page.native({status: 'error', fileName: 'N/A', message: 'WebSocket not open.'});
+  assert.equal(page.tasks.length, 1);
+  assert.equal(page.tasks[0].kind, 'error');
+  assert.equal(page.active, false);
+  page.advance(5100);
+  assert.equal(page.tasks.length, 0);
+});
+
+test('dashboard copy notices omit link contents and retain the standalone fallback', async () => {
+  const bundle = fs.readFileSync(path.join(src, '../assets/index-CzFxBFXa.js'), 'utf8');
+  const start = bundle.indexOf('Gi=async(g,L)=>{');
+  const end = bundle.indexOf(',si=g=>', start);
+  assert.ok(start > 0 && end > start);
+  const notices = [], fallback = [];
+  const context = {
+    navigator: {clipboard: {writeText: async () => {}}},
+    window: {__selkiesNativeNotice: (...args) => notices.push(args)},
+    console: {error() {}, warn() {}}, x: key => key, Hi: update => fallback.push(...update([])),
+    rn() {}, Gr: 5, vd: 100, yd: 100
+  };
+  const copy = vm.runInNewContext(bundle.slice(start, end), context);
+  await copy('private-url', 'Player');
+  context.navigator.clipboard.writeText = async () => { throw Error('denied'); };
+  await copy('private-url', 'Player');
+  assert.deepEqual(notices.map(args => args[1]), ['success', 'error']);
+  assert.ok(!JSON.stringify(notices).includes('private-url'));
+  assert.equal(fallback.length, 0);
+  delete context.window.__selkiesNativeNotice;
+  await copy('private-url', 'Player');
+  assert.equal(fallback[0].status, 'error');
 });

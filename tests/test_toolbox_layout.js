@@ -117,6 +117,7 @@ function fixture(saved = new Map()) {
     dockNetworkMonitorEnabled: false, autoSplitEnabled: false,
     legacyUploadFallbackEnabled: false, adaptiveSleepEnabled: true,
     adaptiveSleepIdleSeconds: 900, lanDiscoveryEnabled: false, lanBroadcastName: "AXISNSBOX-000",
+    aggregateNoticePosition: null, setActivityTask() {},
     bottomActionClipboardButtonsEnabled: true, bottomActionDockPosition: "bottom",
     qqIdleBlurSeconds: 600, inputSamplingMultiplier: 1,
     formatInputSamplingLabel: value => value + "x",
@@ -125,7 +126,9 @@ function fixture(saved = new Map()) {
     triggerPassthroughNotificationTest: () => { actions.notification++; },
     triggerWechatAudioNotificationTest: () => { actions.audio++; },
   });
-  vm.runInContext(block("ensureDebugToolsSection", "applyInputSamplingMultiplier") +
+  vm.runInContext(block("sanitizeDockPosition", "sanitizeLanBroadcastName") +
+    block("syncActivityPosition", "ensureActivityShell") +
+    block("ensureDebugToolsSection", "applyInputSamplingMultiplier") +
     block("renderDebugToolsSection", "ensureGlassThemeStyle"), context);
   context.renderDebugToolsSection();
   const section = document.getElementById("selkies-debug-tools-section");
@@ -211,6 +214,8 @@ async function checkModePill(f) {
   };
   const selected = button => button.getAttribute("aria-checked") === "true";
   const split = f.section.querySelector('[data-debug-toggle="auto-split"]').parentElement;
+  const notice = f.section.querySelector('[data-debug-select="aggregate-notice-position"]');
+  assert.strictEqual(notice.parentElement.getAttribute("data-hidden"), "1");
   const position = f.section.querySelector('[data-debug-select="bottom-dock-position"]').parentElement;
   const render = () => f.context.renderDebugToolsSection();
   render();
@@ -236,6 +241,15 @@ async function checkModePill(f) {
   assert.strictEqual(aggregate.tabIndex, 0);
   assert.strictEqual(split.getAttribute("data-hidden"), "1");
   assert.strictEqual(position.getAttribute("data-hidden"), "1");
+  assert.strictEqual(notice.parentElement.getAttribute("data-hidden"), "0");
+  assert.strictEqual(notice.value, "top");
+  notice.value = "bottom";
+  await notice.dispatch("change");
+  assert.strictEqual(f.saved.get("aggregate_notice_position"), "bottom");
+  assert.strictEqual(f.context.noticePosition(), "bottom");
+  controller.enabled = false;
+  assert.strictEqual(f.context.noticePosition(), "top");
+  controller.enabled = true;
   desktop.focus = () => { f.document.activeElement = desktop; };
   await aggregate.dispatch("keydown", { key: "ArrowLeft" });
   assert.strictEqual(f.document.activeElement, desktop);
@@ -318,10 +332,10 @@ function checkFocusRecovery(section) {
 (async () => {
   const f = fixture();
   assert.deepStrictEqual(f.groups.map(group => group.open), [true, false, false, false]);
-  assert.deepStrictEqual(f.groups.map(group => controls(group).length), [4, 3, 5, 5]);
-  assert.strictEqual(controls(f.section).length, 20, "all controls, the disclosure and both mode choices remain available");
+  assert.deepStrictEqual(f.groups.map(group => controls(group).length), [4, 4, 5, 5]);
+  assert.strictEqual(controls(f.section).length, 21, "all controls, the disclosure and both mode choices remain available");
   assert(controls(f.section).every(node => Object.keys(node.listeners).length > 0), "every moved control keeps its event binding");
-  assert.strictEqual(listenerCount(f.section), 24);
+  assert.strictEqual(listenerCount(f.section), 25);
   await checkModePill(f);
   checkAggregateRail();
   assert.strictEqual(f.section.querySelectorAll("[data-dll]").length, 0, "dynamic throttling keeps its independent card");
@@ -339,7 +353,7 @@ function checkFocusRecovery(section) {
   assert.deepStrictEqual(f.groups.map(group => group.open), [false, true, true, false], "polling preserves independently opened groups");
   assert.strictEqual(f.section.htmlWrites, 1, "polling must not rebuild the controls");
   assert.deepStrictEqual(controls(f.section), originalControls);
-  assert.strictEqual(listenerCount(f.section), 24, "polling must not duplicate handlers");
+  assert.strictEqual(listenerCount(f.section), 25, "polling must not duplicate handlers");
   assert(f.groups.every(group => group.listeners.toggle.length === 1));
 
   const broadcast = f.section.querySelector('[data-debug-input="lan-broadcast-name"]');
@@ -354,7 +368,7 @@ function checkFocusRecovery(section) {
   assert.strictEqual(f.section.querySelector('[data-debug-row="idle-focus-seconds"]').getAttribute("data-hidden"), "0");
   assert.strictEqual(f.section.querySelector('[data-debug-select="adaptive-sleep-idle-seconds"]').disabled, true);
   assert.deepStrictEqual(f.groups.map(group => group.open), [false, true, true, false], "value updates preserve open groups too");
-  assert.strictEqual(listenerCount(f.section), 24);
+  assert.strictEqual(listenerCount(f.section), 25);
 
   await f.section.querySelector('[data-debug-action="copy-unsent-input"]').dispatch("click");
   await f.section.querySelector('[data-debug-action="notification-test"]').dispatch("click");
@@ -368,13 +382,13 @@ function checkFocusRecovery(section) {
   checkFocusRecovery(f.section);
 
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../root/usr/share/selkies/selkies-dashboard/src/selkies-runtime-cleanups.js"), "utf8"), f.context);
-  assert.strictEqual(controls(f.section).length, 19, "the existing cleanup still removes the legacy audio test");
+  assert.strictEqual(controls(f.section).length, 20, "the existing cleanup still removes the legacy audio test");
   assert.strictEqual(f.section.querySelector('[data-debug-action="wechat-audio-test"]'), null);
   const testButton = f.section.querySelector('[data-debug-action="notification-test"]');
   assert.strictEqual(testButton.parentElement.children.length, 1, "notification test is the only remaining action in its row");
   assert(f.document.getElementById("selkies-toolbox-style").textContent.includes(".selkies-tool-actions>.selkies-repair-btn:only-child{grid-column:1/-1}"), "a lone test action spans the row");
   assert(f.section.querySelectorAll(".selkies-repair-note").some(note => note.textContent === "测试会在 5 秒倒计时后触发。"));
   f.context.renderDebugToolsSection();
-  assert.strictEqual(controls(f.section).length, 19, "polling does not recreate the removed legacy action");
+  assert.strictEqual(controls(f.section).length, 20, "polling does not recreate the removed legacy action");
   console.log("PASS toolbox layout: grouping, bindings, polling, saved expansion, local keyboard/focus and legacy cleanup");
 })().catch(error => { console.error(error); process.exitCode = 1; });

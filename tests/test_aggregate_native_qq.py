@@ -406,6 +406,31 @@ class NativeQQNavigationTests(unittest.TestCase):
         self.assertEqual(scan["rows"], [])
         self.assertEqual(tree.distractor_reads, [])
 
+    def test_qq_nested_badge_is_scoped_to_the_count(self):
+        tree = EmbeddedQQTree(has_conversations=True)
+        original = tree.call
+        classes = {}
+        for i in (4, 5, 6):
+            item = tree.row_paths[i]
+            wrap, count, name, summary, text = [item + "/" + k for k in ("wrap", "count", "name", "summary", "text")]
+            tree.nodes.update({item: [wrap, name, summary], wrap: [count], summary: [text]})
+            tree.roles.update(dict.fromkeys((name, count, text), "static text"))
+            classes.update({wrap: "q-badge" if i == 4 else "avatar", summary: "summary-main"})
+            tree.labels.update({item: "123", name: "123", count: "99+" if i == 4 else "8", text: "456"})
+
+        def call(path, iface, method, signature=None, args=(), *, name=None):
+            if method == "GetAttributes" and path == tree.row_paths[6]:
+                return {**original(path, iface, method, signature, args, name=name), "data-unread-count": "7"}
+            if method == "GetAttributes" and path in classes:
+                return {"class": classes[path]}
+            return original(path, iface, method, signature, args, name=name)
+
+        with patch.object(tree, "call", side_effect=call):
+            scan = self.scan(tree)
+        for i, expected in ((4, 99), (5, 0), (6, 7)):
+            parsed = parse_row("qq", scan["rows"][i])
+            self.assertEqual((parsed["title"], parsed["preview"], parsed["unread"]), ("123", "456", expected))
+
     def test_inline_clock_and_preview_do_not_displace_the_qq_contact_name(self):
         tree = EmbeddedQQTree(has_conversations=True)
         original_call = tree.call

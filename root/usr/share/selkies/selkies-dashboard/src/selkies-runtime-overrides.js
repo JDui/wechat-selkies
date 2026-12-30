@@ -203,6 +203,7 @@
   var bottomActionSplitOpen = false;
   var bottomActionDockCollapsed = sanitizeBool(getStoredValue("bottom_action_dock_collapsed"), false);
   var bottomActionClipboardButtonsEnabled = sanitizeBool(getStoredValue("bottom_action_clipboard_buttons_enabled"), false);
+  var aggregateNoticePosition = getStoredValue("aggregate_notice_position");
   var bottomActionDockPosition = sanitizeDockPosition(getStoredValue("bottom_action_dock_position"));
   var bottomActionDockRestoreTimer = null;
   var managedFileTransfers = Object.create(null);
@@ -3846,7 +3847,7 @@
 
   function isPersistentToolPreference(name) {
     return ["notification_center_enabled", "dock_network_monitor_enabled", "legacy_upload_fallback_enabled",
-      "bottom_action_clipboard_buttons_enabled", "bottom_action_dock_position",
+      "bottom_action_clipboard_buttons_enabled", "bottom_action_dock_position", "aggregate_notice_position",
       "bottom_action_dock_collapsed", "input_sampling_multiplier",
       "dynamic_low_latency_enabled", "dynamic_throttle_mode", "dynamic_low_latency_hold_ms",
       "dynamic_low_latency_fps", "dynamic_throttle_strength", "dynamic_low_latency_h264_crf",
@@ -3858,7 +3859,7 @@
     try {
       var preferences = await window.selkiesPreferences.load();
       ["notification_center_enabled", "dock_network_monitor_enabled", "legacy_upload_fallback_enabled",
-        "bottom_action_clipboard_buttons_enabled", "bottom_action_dock_position",
+        "bottom_action_clipboard_buttons_enabled", "bottom_action_dock_position", "aggregate_notice_position",
         "bottom_action_dock_collapsed", "input_sampling_multiplier",
         "dynamic_low_latency_enabled", "dynamic_throttle_mode", "dynamic_low_latency_hold_ms",
         "dynamic_low_latency_fps", "dynamic_throttle_strength", "dynamic_low_latency_h264_crf",
@@ -3877,6 +3878,7 @@
       renderDockNetworkMonitor();
       bottomActionClipboardButtonsEnabled = sanitizeBool(preferences.bottom_action_clipboard_buttons_enabled, bottomActionClipboardButtonsEnabled);
       bottomActionDockCollapsed = sanitizeBool(preferences.bottom_action_dock_collapsed, bottomActionDockCollapsed);
+      aggregateNoticePosition = preferences.aggregate_notice_position || aggregateNoticePosition;
       bottomActionDockPosition = sanitizeDockPosition(preferences.bottom_action_dock_position || bottomActionDockPosition);
       syncActivityPosition();
       if (Object.prototype.hasOwnProperty.call(preferences, "input_sampling_multiplier")) {
@@ -4102,7 +4104,7 @@
       "padding:10px 14px;border-radius:18px;background:var(--notice-surface);border:1px solid var(--notice-edge);" +
       "box-shadow:var(--notice-shadow);-webkit-backdrop-filter:var(--notice-blur);backdrop-filter:var(--notice-blur);color:#1d3359;opacity:0;pointer-events:none;" +
       "transition:opacity .2s ease,transform .2s ease}" +
-      "#selkies-activity-layer[data-dock-position='top'] #selkies-activity-banner{top:auto;bottom:max(var(--selkies-activity-edge-gap),env(safe-area-inset-bottom));--selkies-activity-enter-y:18px}" +
+      "#selkies-activity-layer[data-notice-position='bottom'] #selkies-activity-banner{top:auto;bottom:max(var(--selkies-activity-edge-gap),env(safe-area-inset-bottom));--selkies-activity-enter-y:18px}" +
       "#selkies-activity-banner[data-open='1']{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0) scale(1)}" +
       ".selkies-activity-banner-pulse{width:10px;height:10px;border-radius:999px;background:#3869ed;" +
       "box-shadow:0 0 0 0 rgba(56,105,237,.55);animation:selkiesPulse 1.8s 2}" +
@@ -4123,7 +4125,14 @@
 
   function syncActivityPosition() {
     var layer = document.getElementById("selkies-activity-layer");
-    if (layer) layer.setAttribute("data-dock-position", bottomActionDockPosition);
+    if (layer) layer.setAttribute("data-notice-position", noticePosition());
+  }
+
+  function noticePosition() {
+    if (window.selkiesAggregate?.enabled && ["top", "bottom"].includes(aggregateNoticePosition)) {
+      return aggregateNoticePosition;
+    }
+    return bottomActionDockPosition === "top" ? "bottom" : "top";
   }
 
   function ensureActivityShell() {
@@ -5348,6 +5357,16 @@
     }
   }
 
+  function showNativeNotice(id, kind, title, detail) {
+    setActivityTask("native-" + id, {
+      title: title, detail: detail || "", kind: kind, phase: detail || "",
+      priority: kind === "error" ? 90 : 75, indeterminate: false,
+      startedAt: Date.now(), expiresAt: Date.now() + (kind === "error" ? 5000 : 3200)
+    });
+    return true;
+  }
+  window.__selkiesNativeNotice = showNativeNotice;
+
   function bindFileTransferActivity() {
     var UPLOAD_IDLE_MS = 90000;
     var retiredUploads = new Map();
@@ -5625,6 +5644,12 @@
       if (!data || data.type !== "fileUpload" || !data.payload) return;
       var payload = data.payload || {};
       var name = String(payload.fileName || "\u6587\u4ef6\u4f20\u8f93");
+      if (payload.status === "warning" || (payload.status === "error" && /^(?:_?N\/A_?)?$/.test(payload.fileName || ""))) {
+        var warning = payload.status === "warning";
+        showNativeNotice("upload", warning ? "warning" : "error", warning ? "上传提示" : "上传失败",
+          payload.message === "Please let the ongoing upload complete" ? "请等待当前上传完成。" : payload.message);
+        return;
+      }
       if (["start", "progress", "end", "error"].indexOf(payload.status) < 0) return;
       if (payload.status !== "start" && retiredUploads.has(transferKey("upload", name))) return;
       var state = ensureManagedFileTransfer(name, payload.fileSize, "upload");
@@ -7230,6 +7255,7 @@
       '<details class="selkies-tool-group" data-debug-group="notifications">' +
       '<summary class="selkies-tool-group-summary"><span>通知</span><span class="selkies-tool-group-hint">消息推送</span></summary>' +
       '<div class="selkies-tool-group-body">' +
+      '<label class="selkies-tool-row"><span>通知位置</span><select data-debug-select="aggregate-notice-position"><option value="top">顶部</option><option value="bottom">底部</option></select></label>' +
       '<label class="selkies-tool-row"><span>\u7a7f\u900f\u5f0f\u6d88\u606f\u63a8\u9001</span><input type="checkbox" data-debug-toggle="notification-passthrough"></label>' +
       '<label class="selkies-tool-row"><span>\u5f00\u542f\u901a\u77e5\u4fa7\u8fb9\u680f</span><input type="checkbox" data-debug-toggle="right-notification-center"></label>' +
       '<label class="selkies-tool-row" data-debug-row="idle-focus-seconds"><span>QQ\u5931\u7126\u65f6\u95f4</span><select data-debug-select="idle-focus-seconds"><option value="0">\u4e0d\u5931\u7126</option><option value="1800">30\u5206\u949f</option><option value="600">\u5341\u5206\u949f</option><option value="300">\u4e94\u5206\u949f</option><option value="60">\u4e00\u5206\u949f</option></select></label>' +
@@ -7416,7 +7442,7 @@
       lanDiscoveryEnabled ? "1" : "0",
       lanBroadcastName,
       bottomActionClipboardButtonsEnabled ? "1" : "0",
-      bottomActionDockPosition,
+      bottomActionDockPosition, noticePosition(),
       qqIdleBlurSeconds,
       Math.round(inputSamplingMultiplier * 100)
     ].join("|");
@@ -7483,6 +7509,9 @@
     if (bottomClipboardToggle) {
       bottomClipboardToggle.checked = !!bottomActionClipboardButtonsEnabled;
     }
+    var noticeSelect = section.querySelector('[data-debug-select="aggregate-notice-position"]');
+    noticeSelect.parentElement.setAttribute("data-hidden", aggregated ? "0" : "1");
+    noticeSelect.value = noticePosition();
     if (bottomDockPositionSelect) {
       bottomDockPositionSelect.value = bottomActionDockPosition;
       bottomDockPositionSelect.parentElement.setAttribute("data-hidden", aggregated ? "1" : "0");
@@ -7643,6 +7672,15 @@
               expiresAt: Date.now() + 3600
             });
           });
+      });
+      section.querySelector('[data-debug-select="aggregate-notice-position"]').addEventListener("change", function (event) {
+        aggregateNoticePosition = sanitizeDockPosition(event.target.value);
+        setStoredValue("aggregate_notice_position", aggregateNoticePosition);
+        syncActivityPosition();
+        setActivityTask("notice-position-setting", {
+          title: aggregateNoticePosition === "top" ? "通知已移到顶部" : "通知已移到底部",
+          kind: "success", indeterminate: false, priority: 70, expiresAt: Date.now() + 2400
+        });
       });
       section.querySelector('[data-debug-select="bottom-dock-position"]').addEventListener("change", function (event) {
         bottomActionDockPosition = sanitizeDockPosition(event && event.target && event.target.value);
@@ -8222,6 +8260,7 @@
         },
         changed: function (action) {
           if (action === "open") return;
+          syncActivityPosition();
           if (window.selkiesAggregate.enabled) {
             // Keep the saved desktop preference intact, but don't let a
             // delayed PIN-session timer overwrite a live aggregate layout.
@@ -9843,35 +9882,10 @@
       secureBanner = banner;
     }
 
-    function showSecureToast(message) {
-      var toast = document.createElement("div");
-      toast.textContent = message;
-      toast.style.cssText = [
-        "position:fixed",
-        "bottom:26px",
-        "left:50%",
-        "transform:translateX(-50%)",
-        "z-index:2147483001",
-        "padding:10px 16px",
-        "border-radius:10px",
-        "background:rgba(15,23,42,.66)",
-        "-webkit-backdrop-filter:blur(2px) saturate(160%)",
-        "backdrop-filter:blur(2px) saturate(160%)",
-        "color:#e2e8f0",
-        "border:1px solid rgba(148,163,184,.28)",
-        "font:13px/1.5 var(--axi-font-ui,system-ui)",
-        "box-shadow:0 10px 32px rgba(0,0,0,.4)"
-      ].join(";");
-      document.body.appendChild(toast);
-      setTimeout(function () {
-        if (toast.parentNode) toast.parentNode.removeChild(toast);
-      }, 3500);
-    }
-
     function handleInsecureMicRequest() {
       var target = httpsUrlForCurrent();
       if (target && target !== window.location.href) {
-        showSecureToast("麦克风/扬声器需要 HTTPS 安全上下文，正在切换到 HTTPS…");
+        showNativeNotice("audio-https", "info", "麦克风/扬声器需要 HTTPS 安全上下文，正在切换到 HTTPS…");
         setTimeout(function () {
           window.location.replace(target);
         }, 700);

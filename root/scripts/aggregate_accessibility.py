@@ -46,6 +46,7 @@ _QQ_LIST = re.compile(r"(?:^|\s)(?:recent[-_]?(?:contact|chat|session|conversati
                       r"recent[-_]?list|(?:chat|conversation|session)[-_]?list)(?:$|\s|--)")
 _QQ_ITEM = re.compile(r"(?:^|\s)(?:recent(?:[-_]?(?:contact|chat|session|conversation))?|(?:chat|contact|"
                       r"conversation|session)(?:[-_]?list)?)[-_]?item(?:\s|$|--)")
+_QQ_BADGE = re.compile(r"(?:^|[\s_-])(?:badge|unread(?:count|num)?|red[-_]?dot|msg[-_]?count)(?:$|[\s_-])")
 _QQ_RECENT = re.compile(r"(?:^|\s)recent[-_]?(?:contact|chat|session|conversation)"
                         r"(?:(?:[-_]?list)?[-_]*item)?(?:\s|$|--)")
 _QQ_WRAPPERS = _GROUPS | {"landmark", "navigation", "scroll pane", "viewport"}
@@ -64,6 +65,12 @@ _DEFUNCT, _SELECTED, _SHOWING, _MANAGES_DESCENDANTS = 1 << 6, 1 << 23, 1 << 25, 
 
 def _identifier(attrs):
     return " ".join(attrs.get(k, "") for k in ("id", "class", "html-id")).lower()
+
+
+def _badge_number(value):
+    if re.fullmatch(r"\d{1,6}\+?", value):
+        return int(value.rstrip("+"))
+    return None
 
 
 def _ordinal(attrs, field):
@@ -648,10 +655,16 @@ class _Tree:
         qq_item = app == "qq" and bool(_QQ_ITEM.search(_identifier(attrs)))
         if qq_item:
             row["qq_contact"] = True
-        todo = [(p, 0, False, False, False) for p in reversed(children)]
+        if app == "qq":
+            for field in ("data-unread-count", "unread-count", "data-unread-num", "data-unread"):
+                count = _badge_number(str(attrs.get(field, "")))
+                if count is not None:
+                    row["unread"] = count
+                    break
+        todo = [(p, 0, False, False, False, False) for p in reversed(children)]
         seen = set()
         while todo and len(seen) < 48 and len(parts) < 20:
-            child, depth, avatar, content, info = todo.pop()
+            child, depth, avatar, content, info, badge = todo.pop()
             if child in seen or depth > 6:
                 continue
             seen.add(child)
@@ -662,6 +675,11 @@ class _Tree:
                     continue
                 meta = self.attrs(child)
                 name = self.label(child)
+                if app == "qq" and (badge or _QQ_BADGE.search(_identifier(meta))):
+                    count = _badge_number(name)
+                    if count is not None:
+                        row["unread"] = count
+                        continue
                 if avatar or self._row_avatar(meta) or re.search(r"头像|\bavatar\b", name, re.I):
                     if self.read_decorations:
                         image = self.rect(child)
@@ -680,7 +698,10 @@ class _Tree:
                 info |= qq_item and "item__info" in marker.split()
                 content |= bool(re.search(
                     r"(?:^|[\s_-])(?:preview|summary|last-msg|last-message|snippet)(?:$|[\s_-])", marker))
-                if role == "link" and not self._row_avatar(meta):
+                # QQNT often puts the class on a wrapper and only the
+                # number on its static text child. Keep scope within that subtree.
+                badge = app == "qq" and not content and (badge or bool(_QQ_BADGE.search(marker)))
+                if role == "link" and not badge and not self._row_avatar(meta):
                     content = True
                 if not content and self._row_avatar(meta):
                     avatar = True
@@ -694,17 +715,21 @@ class _Tree:
                         row.setdefault("muted", quiet)
                 descendants = self.children(child, 32)
                 if descendants:
-                    todo.extend((p, depth + 1, avatar, content, info) for p in reversed(descendants))
+                    todo.extend((p, depth + 1, avatar, content, info, badge) for p in reversed(descendants))
                     continue
             elif role not in {"label", "static", "static text", "heading"}:
                 continue
             value = self.label(child)
             if not value:
                 continue
-            if re.fullmatch(r"\d{1,5}\+?", value):
-                meta = self.attrs(child) if meta is None else meta
-                if re.search(r"badge|unread", _identifier(meta)):
-                    row["unread"] = int(value.rstrip("+"))
+            count = _badge_number(value)
+            if count is not None:
+                if not badge:
+                    marker = _identifier(self.attrs(child) if meta is None else meta)
+                    badge = (not content and _QQ_BADGE.search(marker) if app == "qq"
+                             else re.search(r"badge|unread", marker))
+                if badge:
+                    row["unread"] = count
                     continue
             if avatar:
                 continue
